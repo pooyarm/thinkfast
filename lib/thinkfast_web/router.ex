@@ -17,7 +17,7 @@ defmodule ThinkfastWeb.Router do
   scope "/", ThinkfastWeb do
     pipe_through :browser
 
-    get "/", PageController, :home
+    live "/", ChatLive
   end
 
   # Other scopes may use custom stacks.
