@@ -11,9 +11,7 @@ defmodule Thinkfast.Application do
       ThinkfastWeb.Telemetry,
       {DNSCluster, query: Application.get_env(:thinkfast, :dns_cluster_query) || :ignore},
       {Phoenix.PubSub, name: Thinkfast.PubSub},
-      # Start a worker by calling: Thinkfast.Worker.start_link(arg)
-      # {Thinkfast.Worker, arg},
-      # Start to serve requests, typically the last entry
+      ThinkFast.Discussion.Supervisor,
       ThinkfastWeb.Endpoint
     ]
 
