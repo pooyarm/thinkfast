@@ -23,8 +23,8 @@ defmodule ThinkFast.LLM.Tools do
       %{
         name: "search_files",
         description:
-          "Search for files in the repository by keyword. " <>
-            "Returns a list of matching file paths. Use this to find relevant files before reading them.",
+          "Search for files in the repository by filename or path keyword. " <>
+            "Returns matching file paths. Use this when you know part of the filename.",
         input_schema: %{
           type: "object",
           properties: %{
@@ -35,6 +35,24 @@ defmodule ThinkFast.LLM.Tools do
             }
           },
           required: ["query"]
+        }
+      },
+      %{
+        name: "grep_code",
+        description:
+          "Search inside file contents for a keyword, function name, module name, or pattern. " <>
+            "Returns files that contain the pattern with a matching line snippet. " <>
+            "Use this when you need to find where something is defined or used in the code.",
+        input_schema: %{
+          type: "object",
+          properties: %{
+            pattern: %{
+              type: "string",
+              description:
+                "Text to search for inside file contents (e.g. 'authenticate', 'def handle_call', 'TODO')"
+            }
+          },
+          required: ["pattern"]
         }
       },
       %{
@@ -82,6 +100,12 @@ defmodule ThinkFast.LLM.Tools do
     results = Analyzer.search(analyzer_pid, query)
     paths = results |> Enum.map(& &1.path) |> Enum.take(15)
     Jason.encode!(%{files: paths, count: length(paths)})
+  end
+
+  def execute("grep_code", %{"pattern" => pattern}, analyzer_pid) do
+    results = Analyzer.grep(analyzer_pid, pattern)
+    entries = Enum.map(results, fn r -> %{path: r.path, match: r.snippet} end)
+    Jason.encode!(%{matches: entries, count: length(entries)})
   end
 
   def execute("read_file", %{"path" => path}, analyzer_pid) do

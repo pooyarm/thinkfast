@@ -50,6 +50,11 @@ defmodule ThinkFast.Codebase.Analyzer do
     GenServer.call(pid, {:search, query})
   end
 
+  @doc "Searches file contents for a pattern. Returns matching files with context snippets."
+  def grep(pid, pattern, opts \\ []) do
+    GenServer.call(pid, {:grep, pattern, opts}, 30_000)
+  end
+
   @doc """
   Returns an LLM-generated summary of a specific file (cached).
   Makes a Haiku call on first access.
@@ -150,6 +155,39 @@ defmodule ThinkFast.Codebase.Analyzer do
   end
 
   @impl true
+  def handle_call({:grep, pattern, _opts}, _from, state) do
+    downcased = String.downcase(pattern)
+    max_scan = 200
+    max_results = 15
+
+    {matches, new_cache} =
+      state.files
+      |> Enum.take(max_scan)
+      |> Enum.reduce({[], state.file_cache}, fn file, {acc, cache} ->
+        if length(acc) >= max_results do
+          {acc, cache}
+        else
+          {contents, cache} = read_or_cache(file.path, state.repo_path, cache)
+
+          case contents do
+            nil ->
+              {acc, cache}
+
+            text ->
+              if String.contains?(String.downcase(text), downcased) do
+                snippet = extract_snippet(text, downcased)
+                {[%{path: file.path, snippet: snippet} | acc], cache}
+              else
+                {acc, cache}
+              end
+          end
+        end
+      end)
+
+    {:reply, Enum.reverse(matches), %{state | file_cache: new_cache}}
+  end
+
+  @impl true
   def handle_call({:analyze, relative_path}, _from, state) do
     case Map.get(state.summary_cache, relative_path) do
       nil ->
@@ -179,6 +217,31 @@ defmodule ThinkFast.Codebase.Analyzer do
   end
 
   # --- Private ---
+
+  defp read_or_cache(relative_path, repo_path, cache) do
+    case Map.get(cache, relative_path) do
+      nil ->
+        full_path = Path.join(repo_path, relative_path)
+
+        case File.read(full_path) do
+          {:ok, contents} -> {contents, Map.put(cache, relative_path, contents)}
+          {:error, _} -> {nil, cache}
+        end
+
+      cached ->
+        {cached, cache}
+    end
+  end
+
+  defp extract_snippet(text, downcased_pattern) do
+    text
+    |> String.split("\n")
+    |> Enum.find("", fn line ->
+      String.contains?(String.downcase(line), downcased_pattern)
+    end)
+    |> String.trim()
+    |> String.slice(0, 200)
+  end
 
   defp generate_overview(tree_string, stack_string, cost_tracker_pid) do
     system = "You are a code analysis tool. Be specific and reference file paths."
