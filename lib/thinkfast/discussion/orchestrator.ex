@@ -113,19 +113,20 @@ defmodule ThinkFast.Discussion.Orchestrator do
     }
 
     new_messages = state.messages ++ [msg]
-    new_rounds = append_to_current_round(state.rounds, msg)
-
     notify(state.session_id, {:new_message, msg})
 
-    new_state = %{state | messages: new_messages, rounds: new_rounds}
+    state = cancel_running_discussion(state)
 
-    if state.status == :idle do
-      new_state = %{new_state | current_topic: content}
-      task = spawn_discussion_task(new_state)
-      {:noreply, %{new_state | status: :discussing, discussion_task: task}}
-    else
-      {:noreply, new_state}
-    end
+    new_state = %{state |
+      messages: new_messages,
+      rounds: [[]],
+      current_round: 0,
+      current_topic: content,
+      round_summary_cache: nil
+    }
+
+    task = spawn_discussion_task(new_state)
+    {:noreply, %{new_state | status: :discussing, discussion_task: task}}
   end
 
   @impl true
@@ -176,15 +177,23 @@ defmodule ThinkFast.Discussion.Orchestrator do
   end
 
   @impl true
-  def handle_info({:DOWN, _ref, :process, _pid, :normal}, state) do
-    {:noreply, state}
+  def handle_info({:DOWN, ref, :process, _pid, :normal}, state) do
+    if match?({_, ^ref}, state.discussion_task) do
+      {:noreply, state}
+    else
+      {:noreply, state}
+    end
   end
 
   @impl true
-  def handle_info({:DOWN, _ref, :process, _pid, reason}, state) do
-    Logger.error("Discussion task crashed: #{inspect(reason)}")
-    notify(state.session_id, {:discussion_complete, {:error, reason}})
-    {:noreply, %{state | status: :idle, discussion_task: nil}}
+  def handle_info({:DOWN, ref, :process, _pid, reason}, state) do
+    if match?({_, ^ref}, state.discussion_task) do
+      Logger.error("Discussion task crashed: #{inspect(reason)}")
+      notify(state.session_id, {:discussion_complete, {:error, reason}})
+      {:noreply, %{state | status: :idle, discussion_task: nil}}
+    else
+      {:noreply, state}
+    end
   end
 
   @impl true
@@ -201,7 +210,7 @@ defmodule ThinkFast.Discussion.Orchestrator do
     session_id = state.session_id
     debug? = state.debug?
 
-    {_pid, ref} =
+    {pid, ref} =
       spawn_monitor(fn ->
         try do
           run_discussion_loop(
@@ -233,8 +242,16 @@ defmodule ThinkFast.Discussion.Orchestrator do
         end
       end)
 
-    ref
+    {pid, ref}
   end
+
+  defp cancel_running_discussion(%{discussion_task: {pid, ref}} = state) when is_pid(pid) do
+    Process.demonitor(ref, [:flush])
+    Process.exit(pid, :kill)
+    %{state | discussion_task: nil, status: :idle}
+  end
+
+  defp cancel_running_discussion(state), do: state
 
   defp run_discussion_loop(
          orchestrator,
@@ -368,9 +385,6 @@ defmodule ThinkFast.Discussion.Orchestrator do
                round_number: round_number
              ) do
           {:ok, %{content: content, usage: usage}} ->
-            msg = %{sender: name, content: content, type: :agent, timestamp: DateTime.utc_now()}
-            add_message(orchestrator, msg)
-
             CostTracker.record(
               cost_tracker_pid,
               persona_state.attrs.model,
@@ -381,6 +395,13 @@ defmodule ThinkFast.Discussion.Orchestrator do
 
             cost_info = CostTracker.get_cost(cost_tracker_pid)
             notify(session_id, {:cost_updated, cost_info})
+
+            if content != nil and String.trim(content) != "" do
+              msg = %{sender: name, content: content, type: :agent, timestamp: DateTime.utc_now()}
+              add_message(orchestrator, msg)
+            else
+              Logger.info("#{name} returned empty response, skipping")
+            end
 
           {:error, reason} ->
             Logger.warning("#{name} failed to respond: #{inspect(reason)}")
