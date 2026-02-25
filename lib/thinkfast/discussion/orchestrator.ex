@@ -18,6 +18,7 @@ defmodule ThinkFast.Discussion.Orchestrator do
 
   @max_rounds 5
   @pubsub Thinkfast.PubSub
+  @call_timeout 15_000
 
   defstruct [
     :personas,
@@ -64,17 +65,17 @@ defmodule ThinkFast.Discussion.Orchestrator do
 
   @doc false
   def get_current_messages(pid) do
-    GenServer.call(pid, :get_messages)
+    GenServer.call(pid, :get_messages, @call_timeout)
   end
 
   @doc false
   def get_current_round_messages(pid) do
-    GenServer.call(pid, :get_current_round_messages)
+    GenServer.call(pid, :get_current_round_messages, @call_timeout)
   end
 
   @doc false
   def start_new_round(pid) do
-    GenServer.call(pid, :start_new_round)
+    GenServer.call(pid, :start_new_round, @call_timeout)
   end
 
   @doc false
@@ -200,20 +201,39 @@ defmodule ThinkFast.Discussion.Orchestrator do
     session_id = state.session_id
     debug? = state.debug?
 
-    task =
-      Task.async(fn ->
-        run_discussion_loop(
-          orchestrator,
-          personas,
-          analyzer_pid,
-          cost_tracker_pid,
-          topic,
-          session_id,
-          debug?
-        )
+    {_pid, ref} =
+      spawn_monitor(fn ->
+        try do
+          run_discussion_loop(
+            orchestrator,
+            personas,
+            analyzer_pid,
+            cost_tracker_pid,
+            topic,
+            session_id,
+            debug?
+          )
+        catch
+          kind, reason ->
+            Logger.error(
+              "Discussion loop failed: #{Exception.format(kind, reason, __STACKTRACE__)}"
+            )
+
+            error_msg = %{
+              sender: "System",
+              content:
+                "The discussion encountered an unexpected error and had to stop. " <>
+                  "You can send another message to start a new discussion.",
+              type: :system,
+              timestamp: DateTime.utc_now()
+            }
+
+            add_message(orchestrator, error_msg)
+            send(orchestrator, {:task_done, {:error, reason}})
+        end
       end)
 
-    task.ref
+    ref
   end
 
   defp run_discussion_loop(
@@ -275,7 +295,7 @@ defmodule ThinkFast.Discussion.Orchestrator do
 
     notify(session_id, {:round_complete, round_number})
 
-    case Convergence.check(agent_messages, round_number, @max_rounds) do
+    case Convergence.check(agent_messages, round_number, @max_rounds, topic) do
       :continue ->
         run_discussion_loop(
           orchestrator,
@@ -333,38 +353,58 @@ defmodule ThinkFast.Discussion.Orchestrator do
     Enum.each(speakers, fn {name, persona_pid} ->
       notify(session_id, {:typing, name})
 
-      persona_state = Persona.get_state(persona_pid)
-      messages = get_current_messages(orchestrator)
+      try do
+        persona_state = Persona.get_state(persona_pid)
+        messages = get_current_messages(orchestrator)
 
-      history_string = build_history_string(messages, round_number)
-      codebase_context = build_codebase_context(analyzer_pid, persona_state.attrs.ai_proficiency)
+        history_string = build_history_string(messages, round_number)
 
-      case Persona.respond(persona_pid, history_string, codebase_context, topic,
-             analyzer_pid: analyzer_pid,
-             notify_fn: notify_fn
-           ) do
-        {:ok, %{content: content, usage: usage}} ->
-          msg = %{sender: name, content: content, type: :agent, timestamp: DateTime.utc_now()}
-          add_message(orchestrator, msg)
+        codebase_context =
+          build_codebase_context(analyzer_pid, persona_state.attrs.ai_proficiency)
 
-          CostTracker.record(
-            cost_tracker_pid,
-            persona_state.attrs.model,
-            usage.input_tokens,
-            usage.output_tokens,
-            name
+        case Persona.respond(persona_pid, history_string, codebase_context, topic,
+               analyzer_pid: analyzer_pid,
+               notify_fn: notify_fn,
+               round_number: round_number
+             ) do
+          {:ok, %{content: content, usage: usage}} ->
+            msg = %{sender: name, content: content, type: :agent, timestamp: DateTime.utc_now()}
+            add_message(orchestrator, msg)
+
+            CostTracker.record(
+              cost_tracker_pid,
+              persona_state.attrs.model,
+              usage.input_tokens,
+              usage.output_tokens,
+              name
+            )
+
+            cost_info = CostTracker.get_cost(cost_tracker_pid)
+            notify(session_id, {:cost_updated, cost_info})
+
+          {:error, reason} ->
+            Logger.warning("#{name} failed to respond: #{inspect(reason)}")
+
+            error_msg = %{
+              sender: "System",
+              content:
+                "#{name} couldn't respond this round (#{format_error(reason)}). Discussion continues.",
+              type: :system,
+              timestamp: DateTime.utc_now()
+            }
+
+            add_message(orchestrator, error_msg)
+        end
+      catch
+        kind, reason ->
+          Logger.warning(
+            "#{name} failed unexpectedly: #{Exception.format(kind, reason, __STACKTRACE__)}"
           )
-
-          cost_info = CostTracker.get_cost(cost_tracker_pid)
-          notify(session_id, {:cost_updated, cost_info})
-
-        {:error, reason} ->
-          Logger.warning("#{name} failed to respond: #{inspect(reason)}")
 
           error_msg = %{
             sender: "System",
             content:
-              "#{name} couldn't respond this round (#{format_error(reason)}). Discussion continues.",
+              "#{name} encountered an error and couldn't respond this round. Discussion continues.",
             type: :system,
             timestamp: DateTime.utc_now()
           }

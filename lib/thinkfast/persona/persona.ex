@@ -13,7 +13,7 @@ defmodule ThinkFast.Persona do
   alias ThinkFast.Persona.{Attributes, PromptBuilder}
   alias ThinkFast.LLM.{Client, Tools}
 
-  @respond_timeout 120_000
+  @respond_timeout 180_000
   @max_tool_iterations 3
 
   defstruct [:attrs, :mood, :confidence, :corrections_received]
@@ -38,6 +38,7 @@ defmodule ThinkFast.Persona do
   ## Options
     - `:analyzer_pid` — PID of the Analyzer GenServer for tool execution
     - `:notify_fn` — Optional callback `fn(event) -> :ok` for debug events
+    - `:round_number` — Current discussion round (default: 1)
   """
   def respond(pid, conversation_history, codebase_context, current_topic, opts \\ []) do
     GenServer.call(
@@ -59,7 +60,7 @@ defmodule ThinkFast.Persona do
 
   @doc "Returns the full persona state for inspection by the Orchestrator."
   def get_state(pid) do
-    GenServer.call(pid, :get_state)
+    GenServer.call(pid, :get_state, 15_000)
   end
 
   # --- GenServer Callbacks ---
@@ -84,32 +85,49 @@ defmodule ThinkFast.Persona do
         _from,
         state
       ) do
-    system_prompt = build_system_prompt_with_dynamic_state(state)
-
-    user_message =
-      PromptBuilder.build_user_message(codebase_context, conversation_history, current_topic)
-
-    messages = [%{role: "user", content: user_message}]
-    analyzer_pid = Keyword.get(opts, :analyzer_pid)
-    notify_fn = Keyword.get(opts, :notify_fn)
-
     result =
-      if analyzer_pid do
-        tools = Tools.definitions()
+      try do
+        system_prompt = build_system_prompt_with_dynamic_state(state)
 
-        tool_loop(
-          state.attrs.model,
-          system_prompt,
-          messages,
-          tools,
-          analyzer_pid,
-          notify_fn,
-          state.attrs.name,
-          0,
-          %{input_tokens: 0, output_tokens: 0}
-        )
-      else
-        Client.chat(state.attrs.model, system_prompt, messages)
+        round_number = Keyword.get(opts, :round_number, 1)
+
+        user_message =
+          PromptBuilder.build_user_message(
+            codebase_context,
+            conversation_history,
+            current_topic,
+            round_number
+          )
+
+        messages = [%{role: "user", content: user_message}]
+        analyzer_pid = Keyword.get(opts, :analyzer_pid)
+        notify_fn = Keyword.get(opts, :notify_fn)
+
+        if analyzer_pid do
+          tools = Tools.definitions()
+
+          tool_loop(
+            state.attrs.model,
+            system_prompt,
+            messages,
+            tools,
+            analyzer_pid,
+            notify_fn,
+            state.attrs.name,
+            0,
+            %{input_tokens: 0, output_tokens: 0}
+          )
+        else
+          Client.chat(state.attrs.model, system_prompt, messages)
+        end
+      catch
+        kind, reason ->
+          Logger.error(
+            "Persona #{state.attrs.name} crashed during respond: " <>
+              Exception.format(kind, reason, __STACKTRACE__)
+          )
+
+          {:error, {:persona_crash, inspect(reason)}}
       end
 
     {:reply, result, state}
