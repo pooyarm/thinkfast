@@ -191,6 +191,7 @@ defmodule ThinkFast.Codebase.Analyzer do
 
       {:error, reason} ->
         Logger.warning("Failed to generate codebase overview: #{inspect(reason)}")
+
         "Overview generation failed. Personas will work with the file tree and dependency list only."
     end
   end

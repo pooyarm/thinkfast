@@ -44,7 +44,9 @@ defmodule ThinkFast.Discussion.Convergence do
 
   defp has_agreement?(messages, total_speakers) do
     agreements = Enum.count(messages, fn msg -> Regex.match?(@agreement_pattern, msg.content) end)
-    disagreements = Enum.count(messages, fn msg -> Regex.match?(@disagreement_pattern, msg.content) end)
+
+    disagreements =
+      Enum.count(messages, fn msg -> Regex.match?(@disagreement_pattern, msg.content) end)
 
     threshold = max(total_speakers - 2, 1)
     agreements >= threshold && disagreements <= 2
@@ -66,7 +68,8 @@ defmodule ThinkFast.Discussion.Convergence do
       |> Enum.filter(fn msg -> Regex.match?(@disagreement_pattern, msg.content) end)
       |> Enum.map(fn msg -> "#{msg.sender}: #{extract_first_sentence(msg.content)}" end)
 
-    summary = "**Team Decision Reached**\n\nProposal:\n#{proposal_text}\n\nAgreed by: #{Enum.join(agreements, ", ")}"
+    summary =
+      "**Team Decision Reached**\n\nProposal:\n#{proposal_text}\n\nAgreed by: #{Enum.join(agreements, ", ")}"
 
     if disagreements != [] do
       summary <> "\n\nRemaining concerns:\n#{Enum.join(disagreements, "\n")}"
@@ -85,7 +88,10 @@ defmodule ThinkFast.Discussion.Convergence do
   end
 
   defp extract_proposal_sentence(content) do
-    case Regex.run(~r/((?:I propose we|My recommendation is|I suggest we)[^.!?\n]*[.!?]?)/i, content) do
+    case Regex.run(
+           ~r/((?:I propose we|My recommendation is|I suggest we)[^.!?\n]*[.!?]?)/i,
+           content
+         ) do
       [_, sentence] -> String.trim(sentence)
       nil -> extract_first_sentence(content)
     end

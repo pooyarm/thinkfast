@@ -40,7 +40,11 @@ defmodule ThinkFast.Persona do
     - `:notify_fn` — Optional callback `fn(event) -> :ok` for debug events
   """
   def respond(pid, conversation_history, codebase_context, current_topic, opts \\ []) do
-    GenServer.call(pid, {:respond, conversation_history, codebase_context, current_topic, opts}, @respond_timeout)
+    GenServer.call(
+      pid,
+      {:respond, conversation_history, codebase_context, current_topic, opts},
+      @respond_timeout
+    )
   end
 
   @doc "Adjust the persona's dynamic confidence by `delta` (positive or negative)."
@@ -75,7 +79,11 @@ defmodule ThinkFast.Persona do
   end
 
   @impl true
-  def handle_call({:respond, conversation_history, codebase_context, current_topic, opts}, _from, state) do
+  def handle_call(
+        {:respond, conversation_history, codebase_context, current_topic, opts},
+        _from,
+        state
+      ) do
     system_prompt = build_system_prompt_with_dynamic_state(state)
 
     user_message =
@@ -88,7 +96,18 @@ defmodule ThinkFast.Persona do
     result =
       if analyzer_pid do
         tools = Tools.definitions()
-        tool_loop(state.attrs.model, system_prompt, messages, tools, analyzer_pid, notify_fn, state.attrs.name, 0, %{input_tokens: 0, output_tokens: 0})
+
+        tool_loop(
+          state.attrs.model,
+          system_prompt,
+          messages,
+          tools,
+          analyzer_pid,
+          notify_fn,
+          state.attrs.name,
+          0,
+          %{input_tokens: 0, output_tokens: 0}
+        )
       else
         Client.chat(state.attrs.model, system_prompt, messages)
       end
@@ -114,9 +133,20 @@ defmodule ThinkFast.Persona do
 
   # --- Tool-calling loop ---
 
-  defp tool_loop(model, system_prompt, messages, tools, analyzer_pid, notify_fn, persona_name, iteration, total_usage) do
+  defp tool_loop(
+         model,
+         system_prompt,
+         messages,
+         tools,
+         analyzer_pid,
+         notify_fn,
+         persona_name,
+         iteration,
+         total_usage
+       ) do
     case Client.chat(model, system_prompt, messages, tools: tools) do
-      {:ok, %{tool_use: tool_blocks, raw_content: raw_content, usage: usage}} when iteration < @max_tool_iterations ->
+      {:ok, %{tool_use: tool_blocks, raw_content: raw_content, usage: usage}}
+      when iteration < @max_tool_iterations ->
         total_usage = merge_usage(total_usage, usage)
         tool_results = execute_tools(tool_blocks, analyzer_pid, notify_fn, persona_name)
 
@@ -127,11 +157,22 @@ defmodule ThinkFast.Persona do
               %{role: "user", content: tool_results}
             ]
 
-        tool_loop(model, system_prompt, next_messages, tools, analyzer_pid, notify_fn, persona_name, iteration + 1, total_usage)
+        tool_loop(
+          model,
+          system_prompt,
+          next_messages,
+          tools,
+          analyzer_pid,
+          notify_fn,
+          persona_name,
+          iteration + 1,
+          total_usage
+        )
 
       {:ok, %{tool_use: _, usage: usage}} ->
         total_usage = merge_usage(total_usage, usage)
         Logger.info("#{persona_name} hit max tool iterations, forcing text response")
+
         case Client.chat(model, system_prompt, messages) do
           {:ok, %{content: text, usage: u}} ->
             {:ok, %{content: text, usage: merge_usage(total_usage, u)}}

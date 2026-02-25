@@ -202,13 +202,29 @@ defmodule ThinkFast.Discussion.Orchestrator do
 
     task =
       Task.async(fn ->
-        run_discussion_loop(orchestrator, personas, analyzer_pid, cost_tracker_pid, topic, session_id, debug?)
+        run_discussion_loop(
+          orchestrator,
+          personas,
+          analyzer_pid,
+          cost_tracker_pid,
+          topic,
+          session_id,
+          debug?
+        )
       end)
 
     task.ref
   end
 
-  defp run_discussion_loop(orchestrator, personas, analyzer_pid, cost_tracker_pid, topic, session_id, debug?) do
+  defp run_discussion_loop(
+         orchestrator,
+         personas,
+         analyzer_pid,
+         cost_tracker_pid,
+         topic,
+         session_id,
+         debug?
+       ) do
     round_number = start_new_round(orchestrator)
 
     Logger.info("Starting discussion round #{round_number}")
@@ -226,10 +242,32 @@ defmodule ThinkFast.Discussion.Orchestrator do
     if speakers == [] do
       Logger.warning("No speakers selected for round #{round_number}, forcing at least Sarah")
       speakers = [{"Sarah", Map.get(personas, "Sarah")}]
-      run_speakers(orchestrator, speakers, analyzer_pid, cost_tracker_pid, topic, session_id, round_number, debug?)
+
+      run_speakers(
+        orchestrator,
+        speakers,
+        analyzer_pid,
+        cost_tracker_pid,
+        topic,
+        session_id,
+        round_number,
+        debug?
+      )
     else
-      Logger.info("Round #{round_number} speakers: #{speakers |> Enum.map(&elem(&1, 0)) |> Enum.join(", ")}")
-      run_speakers(orchestrator, speakers, analyzer_pid, cost_tracker_pid, topic, session_id, round_number, debug?)
+      Logger.info(
+        "Round #{round_number} speakers: #{speakers |> Enum.map(&elem(&1, 0)) |> Enum.join(", ")}"
+      )
+
+      run_speakers(
+        orchestrator,
+        speakers,
+        analyzer_pid,
+        cost_tracker_pid,
+        topic,
+        session_id,
+        round_number,
+        debug?
+      )
     end
 
     round_messages = get_current_round_messages(orchestrator)
@@ -239,23 +277,52 @@ defmodule ThinkFast.Discussion.Orchestrator do
 
     case Convergence.check(agent_messages, round_number, @max_rounds) do
       :continue ->
-        run_discussion_loop(orchestrator, personas, analyzer_pid, cost_tracker_pid, topic, session_id, debug?)
+        run_discussion_loop(
+          orchestrator,
+          personas,
+          analyzer_pid,
+          cost_tracker_pid,
+          topic,
+          session_id,
+          debug?
+        )
 
       {:converged, summary} ->
-        system_msg = %{sender: "System", content: summary, type: :system, timestamp: DateTime.utc_now()}
+        system_msg = %{
+          sender: "System",
+          content: summary,
+          type: :system,
+          timestamp: DateTime.utc_now()
+        }
+
         add_message(orchestrator, system_msg)
         set_status(orchestrator, :idle)
         send(orchestrator, {:task_done, {:converged, summary}})
 
       {:max_rounds, summary} ->
-        system_msg = %{sender: "System", content: summary, type: :system, timestamp: DateTime.utc_now()}
+        system_msg = %{
+          sender: "System",
+          content: summary,
+          type: :system,
+          timestamp: DateTime.utc_now()
+        }
+
         add_message(orchestrator, system_msg)
         set_status(orchestrator, :idle)
         send(orchestrator, {:task_done, {:max_rounds, summary}})
     end
   end
 
-  defp run_speakers(orchestrator, speakers, analyzer_pid, cost_tracker_pid, topic, session_id, round_number, debug?) do
+  defp run_speakers(
+         orchestrator,
+         speakers,
+         analyzer_pid,
+         cost_tracker_pid,
+         topic,
+         session_id,
+         round_number,
+         debug?
+       ) do
     notify_fn =
       if debug? do
         fn event -> notify(session_id, {:debug, event}) end
@@ -273,7 +340,9 @@ defmodule ThinkFast.Discussion.Orchestrator do
       codebase_context = build_codebase_context(analyzer_pid, persona_state.attrs.ai_proficiency)
 
       case Persona.respond(persona_pid, history_string, codebase_context, topic,
-             analyzer_pid: analyzer_pid, notify_fn: notify_fn) do
+             analyzer_pid: analyzer_pid,
+             notify_fn: notify_fn
+           ) do
         {:ok, %{content: content, usage: usage}} ->
           msg = %{sender: name, content: content, type: :agent, timestamp: DateTime.utc_now()}
           add_message(orchestrator, msg)
@@ -294,7 +363,8 @@ defmodule ThinkFast.Discussion.Orchestrator do
 
           error_msg = %{
             sender: "System",
-            content: "#{name} couldn't respond this round (#{format_error(reason)}). Discussion continues.",
+            content:
+              "#{name} couldn't respond this round (#{format_error(reason)}). Discussion continues.",
             type: :system,
             timestamp: DateTime.utc_now()
           }

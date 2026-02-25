@@ -1,8 +1,12 @@
 defmodule ThinkFast.Discussion.Supervisor do
   @moduledoc """
-  Manages the lifecycle of a discussion session.
-  Wraps a DynamicSupervisor to start/stop all session processes
+  Manages the lifecycle of discussion sessions.
+  Wraps a DynamicSupervisor to start/stop session processes
   (Analyzer, CostTracker, 7 Personas, Orchestrator) as a unit.
+
+  Supports multiple concurrent sessions. Each session is tied to the
+  calling process (typically a LiveView) via Process.monitor, so
+  sessions are automatically cleaned up when the owner disconnects.
   """
 
   use GenServer
@@ -17,7 +21,7 @@ defmodule ThinkFast.Discussion.Supervisor do
 
   @name __MODULE__
 
-  defstruct [:sup_pid, :session]
+  defstruct [:sup_pid, sessions: %{}]
 
   def start_link(_opts \\ []) do
     GenServer.start_link(__MODULE__, :ok, name: @name)
@@ -27,6 +31,9 @@ defmodule ThinkFast.Discussion.Supervisor do
   Starts a full session: Analyzer, CostTracker, 7 Personas, Orchestrator.
   Returns `{:ok, session_map}` or `{:error, reason}`.
 
+  The calling process is monitored — if it dies, the session is
+  automatically terminated.
+
   ## Options
     - `:debug?` — Enable debug mode for tool-call visibility (default: false)
   """
@@ -34,14 +41,14 @@ defmodule ThinkFast.Discussion.Supervisor do
     GenServer.call(@name, {:start_session, repo_path, opts}, 30_000)
   end
 
-  @doc "Terminates all session processes and resets to idle."
-  def stop_session do
-    GenServer.call(@name, :stop_session)
+  @doc "Terminates a specific session's processes by session_id."
+  def stop_session(session_id) do
+    GenServer.call(@name, {:stop_session, session_id})
   end
 
-  @doc "Returns the current session map or `:no_session`."
-  def get_session do
-    GenServer.call(@name, :get_session)
+  @doc "Returns the session map for `session_id`, or `:no_session`."
+  def get_session(session_id) do
+    GenServer.call(@name, {:get_session, session_id})
   end
 
   # --- Callbacks ---
@@ -49,42 +56,62 @@ defmodule ThinkFast.Discussion.Supervisor do
   @impl true
   def init(:ok) do
     {:ok, sup_pid} = DynamicSupervisor.start_link(strategy: :one_for_one)
-    {:ok, %__MODULE__{sup_pid: sup_pid, session: nil}}
+    {:ok, %__MODULE__{sup_pid: sup_pid}}
   end
 
   @impl true
-  def handle_call({:start_session, repo_path, opts}, _from, %{session: nil} = state) do
+  def handle_call({:start_session, repo_path, opts}, {caller_pid, _}, state) do
     case do_start_session(state.sup_pid, repo_path, opts) do
       {:ok, session} ->
-        {:reply, {:ok, session}, %{state | session: session}}
+        ref = Process.monitor(caller_pid)
+
+        entry = %{session: session, owner_ref: ref}
+        sessions = Map.put(state.sessions, session.session_id, entry)
+
+        {:reply, {:ok, session}, %{state | sessions: sessions}}
 
       {:error, reason} ->
-        terminate_all_children(state.sup_pid)
         {:reply, {:error, reason}, state}
     end
   end
 
   @impl true
-  def handle_call({:start_session, _repo_path, _opts}, _from, state) do
-    {:reply, {:error, :session_already_active}, state}
+  def handle_call({:stop_session, session_id}, _from, state) do
+    case Map.pop(state.sessions, session_id) do
+      {nil, _sessions} ->
+        {:reply, :ok, state}
+
+      {entry, remaining} ->
+        Process.demonitor(entry.owner_ref, [:flush])
+        terminate_session_children(state.sup_pid, entry.session)
+        Logger.info("Discussion session #{session_id} stopped")
+        {:reply, :ok, %{state | sessions: remaining}}
+    end
   end
 
   @impl true
-  def handle_call(:stop_session, _from, %{session: nil} = state) do
-    {:reply, :ok, state}
+  def handle_call({:get_session, session_id}, _from, state) do
+    case Map.get(state.sessions, session_id) do
+      %{session: session} -> {:reply, session, state}
+      nil -> {:reply, :no_session, state}
+    end
   end
 
   @impl true
-  def handle_call(:stop_session, _from, state) do
-    terminate_all_children(state.sup_pid)
-    Logger.info("Discussion session stopped")
-    {:reply, :ok, %{state | session: nil}}
+  def handle_info({:DOWN, ref, :process, _pid, _reason}, state) do
+    case find_session_by_ref(state.sessions, ref) do
+      {session_id, entry} ->
+        terminate_session_children(state.sup_pid, entry.session)
+        Logger.info("Discussion session #{session_id} auto-cleaned (owner process died)")
+        {:noreply, %{state | sessions: Map.delete(state.sessions, session_id)}}
+
+      nil ->
+        {:noreply, state}
+    end
   end
 
   @impl true
-  def handle_call(:get_session, _from, state) do
-    {:reply, state.session || :no_session, state}
-  end
+  def handle_info(_msg, state), do: {:noreply, state}
 
   # --- Private ---
 
@@ -95,13 +122,18 @@ defmodule ThinkFast.Discussion.Supervisor do
     with {:ok, analyzer_pid} <- start_child(sup_pid, {Analyzer, repo_path}),
          {:ok, cost_pid} <- start_child(sup_pid, CostTracker),
          {:ok, personas} <- start_personas(sup_pid),
-         {:ok, orch_pid} <- start_child(sup_pid, {Orchestrator, [
-           session_id: session_id,
-           personas: personas,
-           analyzer_pid: analyzer_pid,
-           cost_tracker_pid: cost_pid,
-           debug?: debug?
-         ]}) do
+         {:ok, orch_pid} <-
+           start_child(
+             sup_pid,
+             {Orchestrator,
+              [
+                session_id: session_id,
+                personas: personas,
+                analyzer_pid: analyzer_pid,
+                cost_tracker_pid: cost_pid,
+                debug?: debug?
+              ]}
+           ) do
       session = %{
         session_id: session_id,
         analyzer: analyzer_pid,
@@ -139,10 +171,22 @@ defmodule ThinkFast.Discussion.Supervisor do
     DynamicSupervisor.start_child(sup_pid, child_spec)
   end
 
-  defp terminate_all_children(sup_pid) do
-    DynamicSupervisor.which_children(sup_pid)
-    |> Enum.each(fn {_, pid, _, _} ->
+  defp terminate_session_children(sup_pid, session) do
+    pids = [
+      session.analyzer,
+      session.cost_tracker,
+      session.orchestrator
+      | Map.values(session.personas)
+    ]
+
+    Enum.each(pids, fn pid ->
       DynamicSupervisor.terminate_child(sup_pid, pid)
+    end)
+  end
+
+  defp find_session_by_ref(sessions, ref) do
+    Enum.find_value(sessions, fn {session_id, entry} ->
+      if entry.owner_ref == ref, do: {session_id, entry}
     end)
   end
 end

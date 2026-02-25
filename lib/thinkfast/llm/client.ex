@@ -73,7 +73,11 @@ defmodule ThinkFast.LLM.Client do
 
       {:ok, %{status: 429} = resp} when attempts < max_retries ->
         delay = retry_delay(resp, attempts)
-        Logger.warning("Rate limited by Anthropic API, retrying in #{delay}ms (attempt #{attempts + 1}/#{max_retries})")
+
+        Logger.warning(
+          "Rate limited by Anthropic API, retrying in #{delay}ms (attempt #{attempts + 1}/#{max_retries})"
+        )
+
         Process.sleep(delay)
         request_with_retry(api_key, body, attempts + 1, max_retries)
 

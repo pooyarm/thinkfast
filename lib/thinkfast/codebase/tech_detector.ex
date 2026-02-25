@@ -40,7 +40,8 @@ defmodule ThinkFast.Codebase.TechDetector do
 
   @doc "Formats a detect result into a readable string for prompts."
   @spec format_stack(result()) :: String.t()
-  def format_stack(%{manifests: manifests}) when manifests == [], do: "No dependency manifests found."
+  def format_stack(%{manifests: manifests}) when manifests == [],
+    do: "No dependency manifests found."
 
   def format_stack(%{manifests: manifests}) do
     lines =

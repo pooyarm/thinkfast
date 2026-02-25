@@ -10,8 +10,8 @@ defmodule ThinkfastWeb.ChatLive do
   @pubsub Thinkfast.PubSub
 
   @persona_meta Attributes.all()
-               |> Enum.map(fn a -> {a.name, %{color: a.color, role: a.role}} end)
-               |> Map.new()
+                |> Enum.map(fn a -> {a.name, %{color: a.color, role: a.role}} end)
+                |> Map.new()
 
   @impl true
   def mount(params, _session, socket) do
@@ -413,6 +413,13 @@ defmodule ThinkfastWeb.ChatLive do
 
   @impl true
   def handle_info(_msg, socket), do: {:noreply, socket}
+
+  @impl true
+  def terminate(_reason, socket) do
+    if session = socket.assigns[:session_info] do
+      Supervisor.stop_session(session.session_id)
+    end
+  end
 
   # --- Helpers ---
 

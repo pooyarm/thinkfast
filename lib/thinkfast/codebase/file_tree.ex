@@ -5,19 +5,61 @@ defmodule ThinkFast.Codebase.FileTree do
   """
 
   @excluded_dirs MapSet.new([
-    ".git", "node_modules", "_build", "deps", "dist", ".next",
-    "__pycache__", ".elixir_ls", ".cache", "target", "build", "out",
-    ".svn", ".hg", ".DS_Store", "coverage", ".nyc_output", ".pytest_cache",
-    ".mypy_cache", ".tox", ".gradle", ".idea", ".vscode"
-  ])
+                   ".git",
+                   "node_modules",
+                   "_build",
+                   "deps",
+                   "dist",
+                   ".next",
+                   "__pycache__",
+                   ".elixir_ls",
+                   ".cache",
+                   "target",
+                   "build",
+                   "out",
+                   ".svn",
+                   ".hg",
+                   ".DS_Store",
+                   "coverage",
+                   ".nyc_output",
+                   ".pytest_cache",
+                   ".mypy_cache",
+                   ".tox",
+                   ".gradle",
+                   ".idea",
+                   ".vscode"
+                 ])
 
   @binary_extensions MapSet.new([
-    ".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".svg",
-    ".woff", ".woff2", ".ttf", ".eot",
-    ".pdf", ".zip", ".tar", ".gz", ".bz2", ".xz",
-    ".lock", ".beam", ".so", ".dylib", ".dll", ".exe",
-    ".mp3", ".mp4", ".wav", ".avi", ".mov"
-  ])
+                       ".png",
+                       ".jpg",
+                       ".jpeg",
+                       ".gif",
+                       ".ico",
+                       ".webp",
+                       ".svg",
+                       ".woff",
+                       ".woff2",
+                       ".ttf",
+                       ".eot",
+                       ".pdf",
+                       ".zip",
+                       ".tar",
+                       ".gz",
+                       ".bz2",
+                       ".xz",
+                       ".lock",
+                       ".beam",
+                       ".so",
+                       ".dylib",
+                       ".dll",
+                       ".exe",
+                       ".mp3",
+                       ".mp4",
+                       ".wav",
+                       ".avi",
+                       ".mov"
+                     ])
 
   @max_file_size 100_000
 
@@ -44,6 +86,7 @@ defmodule ThinkFast.Codebase.FileTree do
     |> Enum.sort_by(fn {dir, _} -> dir end)
     |> Enum.map_join("\n", fn {dir, dir_files} ->
       header = if dir == ".", do: "/", else: dir <> "/"
+
       file_lines =
         dir_files
         |> Enum.sort_by(& &1.path)
@@ -59,7 +102,8 @@ defmodule ThinkFast.Codebase.FileTree do
   # --- Private ---
 
   defp do_walk(base_path, relative_prefix) do
-    full_path = if relative_prefix == "", do: base_path, else: Path.join(base_path, relative_prefix)
+    full_path =
+      if relative_prefix == "", do: base_path, else: Path.join(base_path, relative_prefix)
 
     case File.ls(full_path) do
       {:ok, entries} ->

@@ -21,7 +21,8 @@ defmodule ThinkFast.LLM.Tools do
           properties: %{
             query: %{
               type: "string",
-              description: "Keyword to search for in file paths (e.g. 'auth', 'controller', 'test')"
+              description:
+                "Keyword to search for in file paths (e.g. 'auth', 'controller', 'test')"
             }
           },
           required: ["query"]
@@ -37,7 +38,8 @@ defmodule ThinkFast.LLM.Tools do
           properties: %{
             path: %{
               type: "string",
-              description: "Relative file path from the repository root (e.g. 'lib/auth/token.ex')"
+              description:
+                "Relative file path from the repository root (e.g. 'lib/auth/token.ex')"
             }
           },
           required: ["path"]
@@ -53,7 +55,8 @@ defmodule ThinkFast.LLM.Tools do
           properties: %{
             path: %{
               type: "string",
-              description: "Relative file path from the repository root (e.g. 'lib/auth/token.ex')"
+              description:
+                "Relative file path from the repository root (e.g. 'lib/auth/token.ex')"
             }
           },
           required: ["path"]
