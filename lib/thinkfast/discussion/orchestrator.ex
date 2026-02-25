@@ -115,12 +115,13 @@ defmodule ThinkFast.Discussion.Orchestrator do
     new_messages = state.messages ++ [msg]
     notify(state.session_id, {:new_message, msg})
 
-    new_state = %{state |
-      messages: new_messages,
-      rounds: [[]],
-      current_round: 0,
-      current_topic: content,
-      round_summary_cache: nil
+    new_state = %{
+      state
+      | messages: new_messages,
+        rounds: [[]],
+        current_round: 0,
+        current_topic: content,
+        round_summary_cache: nil
     }
 
     task = spawn_discussion_task(new_state)

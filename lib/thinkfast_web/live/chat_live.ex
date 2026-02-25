@@ -455,7 +455,8 @@ defmodule ThinkfastWeb.ChatLive do
         Phoenix.PubSub.subscribe(@pubsub, "discussion:#{session.session_id}")
         Process.send_after(self(), :check_analyzer, 1_000)
 
-        display = if socket.assigns.display_path != "", do: socket.assigns.display_path, else: path
+        display =
+          if socket.assigns.display_path != "", do: socket.assigns.display_path, else: path
 
         {:noreply,
          assign(socket,

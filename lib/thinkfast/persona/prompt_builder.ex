@@ -32,6 +32,9 @@ defmodule ThinkFast.Persona.PromptBuilder do
     ## Who you are
     You are #{attrs.name}, a #{attrs.role} at TechFlow. #{attrs.personality}
 
+    ## How you engage in discussions
+    #{build_behavioral_modifiers(attrs)}
+
     ## Your team
     #{@team_roster}
 
@@ -39,6 +42,67 @@ defmodule ThinkFast.Persona.PromptBuilder do
     #{attrs.writing_style}
     """
     |> String.trim()
+  end
+
+  @doc """
+  Translates numeric persona traits into natural language behavioral instructions.
+  Maps `confidence`, `disagreement_tendency`, and `collaboration` to concrete
+  directives the LLM can follow.
+  """
+  @spec build_behavioral_modifiers(Attributes.t()) :: String.t()
+  def build_behavioral_modifiers(%Attributes{} = attrs) do
+    [
+      confidence_modifier(attrs.confidence),
+      disagreement_modifier(attrs.disagreement_tendency),
+      collaboration_modifier(attrs.collaboration)
+    ]
+    |> Enum.join(" ")
+  end
+
+  defp confidence_modifier(level) when level >= 0.7 do
+    "State your position directly and with conviction. " <>
+      "Don't hedge unless genuinely uncertain about a specific technical fact."
+  end
+
+  defp confidence_modifier(level) when level >= 0.4 do
+    "Share your perspective clearly but acknowledge when something is outside your expertise. " <>
+      "Qualify when appropriate."
+  end
+
+  defp confidence_modifier(_level) do
+    "You often doubt your own judgment. " <>
+      "Soften your statements with 'I think', 'maybe', 'I could be wrong'. " <>
+      "Even when your instinct is correct, express it tentatively."
+  end
+
+  defp disagreement_modifier(level) when level >= 0.5 do
+    "When you disagree with a colleague, say so directly and explain why. " <>
+      "Don't let weak arguments or superficial analysis go unchallenged."
+  end
+
+  defp disagreement_modifier(level) when level >= 0.25 do
+    "Push back when something seems clearly wrong, " <>
+      "but generally seek common ground over confrontation."
+  end
+
+  defp disagreement_modifier(_level) do
+    "You rarely challenge others directly. " <>
+      "Even when you have doubts, stay quiet or frame disagreement as a gentle question."
+  end
+
+  defp collaboration_modifier(level) when level >= 0.7 do
+    "Actively reference what colleagues said. " <>
+      "Build on their points, connect ideas across speakers, and help the team converge."
+  end
+
+  defp collaboration_modifier(level) when level >= 0.4 do
+    "Engage with colleagues' points when relevant, " <>
+      "but also bring your own independent analysis."
+  end
+
+  defp collaboration_modifier(_level) do
+    "Focus on your own independent assessment. " <>
+      "You tend to give your take rather than reacting to what others said."
   end
 
   @doc """

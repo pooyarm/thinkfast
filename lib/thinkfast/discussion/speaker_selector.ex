@@ -26,13 +26,25 @@ defmodule ThinkFast.Discussion.SpeakerSelector do
   end
 
   defp speaking_probability(name, state, context) do
+    attrs = state.attrs
     round_mood = (:rand.uniform() - 0.5) * 0.4
-    base = state.attrs.activity_level + round_mood
+    base = attrs.activity_level + round_mood
 
     first_round_boost = if context.round_number <= 1, do: 0.2, else: 0.0
     mention_boost = if mentioned?(name, context.previous_messages), do: 0.3, else: 0.0
 
-    base + first_round_boost + mention_boost
+    confidence_boost =
+      if context.round_number >= 3, do: attrs.confidence * 0.15, else: 0.0
+
+    disagreement_boost =
+      if length(context.previous_messages) > 3,
+        do: attrs.disagreement_tendency * 0.15,
+        else: 0.0
+
+    min(
+      base + first_round_boost + mention_boost + confidence_boost + disagreement_boost,
+      1.0
+    )
   end
 
   defp mentioned?(_name, []), do: false
