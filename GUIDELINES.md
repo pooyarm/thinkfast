@@ -83,7 +83,7 @@ Each persona has these attributes:
   name: String.t(),
   role: String.t(),           # "Senior Developer", "Mid-Level Developer", "Junior Developer"
   joined: Date.t(),
-  model: :claude_sonnet | :claude_haiku,
+  model: :primary | :fast,
 
   # Behavioral parameters (0.0 - 1.0)
   confidence: float(),        # How confident in their own statements

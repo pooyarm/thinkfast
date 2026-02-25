@@ -167,13 +167,9 @@ defmodule ThinkFast.Persona do
       when iteration < @max_tool_iterations ->
         total_usage = merge_usage(total_usage, usage)
         tool_results = execute_tools(tool_blocks, analyzer_pid, notify_fn, persona_name)
+        round_messages = Client.adapter().format_tool_round_messages(raw_content, tool_results)
 
-        next_messages =
-          messages ++
-            [
-              %{role: "assistant", content: raw_content},
-              %{role: "user", content: tool_results}
-            ]
+        next_messages = messages ++ round_messages
 
         tool_loop(
           model,
@@ -216,7 +212,7 @@ defmodule ThinkFast.Persona do
       result_preview = truncate_preview(result, 200)
       maybe_notify(notify_fn, {:tool_result, persona_name, name, result_preview})
 
-      %{type: "tool_result", tool_use_id: id, content: result}
+      %{id: id, name: name, result: result}
     end)
   end
 

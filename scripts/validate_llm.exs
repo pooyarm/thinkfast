@@ -1,10 +1,11 @@
 IO.puts("=== ThinkFast LLM Client Validation ===\n")
+IO.puts("Adapter: #{inspect(ThinkFast.LLM.Client.adapter())}\n")
 
-# Test 1: Haiku
-IO.puts("Test 1: Claude Haiku basic call...")
+# Test 1: Fast model
+IO.puts("Test 1: Fast model basic call...")
 
 case ThinkFast.LLM.Client.chat(
-       :claude_haiku,
+       :fast,
        "You are a helpful assistant. Respond in exactly one sentence.",
        [%{role: "user", content: "Say hello and tell me what model you are."}]
      ) do
@@ -14,8 +15,8 @@ case ThinkFast.LLM.Client.chat(
     IO.puts("  Tokens: #{usage.input_tokens} in / #{usage.output_tokens} out\n")
 
   {:error, :missing_api_key} ->
-    IO.puts("  SKIP: ANTHROPIC_API_KEY not set")
-    IO.puts("  Run with: ANTHROPIC_API_KEY=your-key mix run scripts/validate_llm.exs\n")
+    IO.puts("  SKIP: API key not set for configured adapter")
+    IO.puts("  Set the appropriate env var (ANTHROPIC_API_KEY or OPENAI_API_KEY)\n")
     System.halt(1)
 
   {:error, reason} ->
@@ -23,11 +24,11 @@ case ThinkFast.LLM.Client.chat(
     System.halt(1)
 end
 
-# Test 2: Sonnet
-IO.puts("Test 2: Claude Sonnet basic call...")
+# Test 2: Primary model
+IO.puts("Test 2: Primary model basic call...")
 
 case ThinkFast.LLM.Client.chat(
-       :claude_sonnet,
+       :primary,
        "You are a helpful assistant. Respond in exactly one sentence.",
        [%{role: "user", content: "Say hello and tell me what model you are."}]
      ) do

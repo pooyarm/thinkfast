@@ -184,7 +184,7 @@ defmodule ThinkFast.Codebase.Analyzer do
         "tech stack, key modules, and structure in 3-5 paragraphs. Be specific — name " <>
         "directories and files.\n\n## File tree\n#{tree_string}\n\n## #{stack_string}"
 
-    case Client.chat(:claude_haiku, system, [%{role: "user", content: user_msg}]) do
+    case Client.chat(:fast, system, [%{role: "user", content: user_msg}]) do
       {:ok, %{content: content}} ->
         Logger.info("Codebase overview generated successfully.")
         content
@@ -203,7 +203,7 @@ defmodule ThinkFast.Codebase.Analyzer do
       "Summarize what this file does, its key functions/modules, and how it likely fits " <>
         "into the project. Keep it to 2-3 paragraphs.\n\nFile: #{path}\n\n```\n#{contents}\n```"
 
-    case Client.chat(:claude_haiku, system, [%{role: "user", content: user_msg}]) do
+    case Client.chat(:fast, system, [%{role: "user", content: user_msg}]) do
       {:ok, %{content: summary}} -> {:ok, summary}
       {:error, reason} -> {:error, reason}
     end

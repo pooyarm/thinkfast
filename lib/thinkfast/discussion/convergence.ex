@@ -69,7 +69,7 @@ defmodule ThinkFast.Discussion.Convergence do
     {"answered": true or false, "answer": "one sentence summary of the answer if answered, otherwise empty string", "disagreement": true or false}
     """
 
-    case Client.chat(:claude_haiku, system, [%{role: "user", content: user_msg}], max_tokens: 256) do
+    case Client.chat(:fast, system, [%{role: "user", content: user_msg}], max_tokens: 256) do
       {:ok, %{content: content}} -> parse_json_response(content)
       {:error, _} = error -> error
     end

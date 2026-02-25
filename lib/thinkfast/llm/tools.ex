@@ -1,14 +1,23 @@
 defmodule ThinkFast.LLM.Tools do
   @moduledoc """
-  Defines Anthropic tool schemas for codebase analysis and executes tool calls
-  against the Analyzer GenServer.
+  Defines provider-neutral tool schemas for codebase analysis and executes
+  tool calls against the Analyzer GenServer.
+
+  The neutral format uses `input_schema` as the key for JSON Schema objects.
+  Each adapter's `transform_tools/1` callback converts this to the
+  provider-specific format before sending to the API.
   """
 
   alias ThinkFast.Codebase.Analyzer
 
   @max_file_content_length 4000
 
-  @doc "Returns the list of tool definitions for the Anthropic API."
+  @doc """
+  Returns the list of tool definitions in provider-neutral format.
+
+  Each tool has `:name`, `:description`, and `:input_schema` (JSON Schema).
+  The configured adapter transforms these before sending to the API.
+  """
   def definitions do
     [
       %{

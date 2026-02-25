@@ -25,6 +25,15 @@ end
 # Alternatively, you can use `mix phx.gen.release` to generate a `bin/server`
 # script that automatically sets the env var above.
 config :thinkfast, :anthropic_api_key, System.get_env("ANTHROPIC_API_KEY")
+config :thinkfast, :openai_api_key, System.get_env("OPENAI_API_KEY")
+
+llm_adapter =
+  case System.get_env("LLM_ADAPTER") do
+    "openai" -> ThinkFast.LLM.Adapters.OpenAI
+    _ -> ThinkFast.LLM.Adapters.Anthropic
+  end
+
+config :thinkfast, :llm_adapter, llm_adapter
 
 if System.get_env("PHX_SERVER") do
   config :thinkfast, ThinkfastWeb.Endpoint, server: true

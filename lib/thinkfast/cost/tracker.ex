@@ -1,14 +1,12 @@
 defmodule ThinkFast.Cost.Tracker do
   @moduledoc """
   Accumulates token usage and dollar cost for the current session.
+  Pricing is read from the configured LLM adapter.
   """
 
   use GenServer
 
-  @pricing %{
-    claude_sonnet: %{input: 3.0 / 1_000_000, output: 15.0 / 1_000_000},
-    claude_haiku: %{input: 0.25 / 1_000_000, output: 1.25 / 1_000_000}
-  }
+  alias ThinkFast.LLM.Client
 
   defstruct total_input_tokens: 0,
             total_output_tokens: 0,
@@ -23,7 +21,7 @@ defmodule ThinkFast.Cost.Tracker do
 
   @doc """
   Record token usage from an LLM call.
-  Calculates cost from the pricing table and appends to the session log.
+  Calculates cost from the active adapter's pricing table.
   """
   def record(pid, model, input_tokens, output_tokens, persona_name \\ nil) do
     GenServer.cast(pid, {:record, model, input_tokens, output_tokens, persona_name})
@@ -46,7 +44,8 @@ defmodule ThinkFast.Cost.Tracker do
 
   @impl true
   def handle_cast({:record, model, input_tokens, output_tokens, persona_name}, state) do
-    rates = Map.fetch!(@pricing, model)
+    pricing = Client.adapter().pricing()
+    rates = Map.fetch!(pricing, model)
     cost = input_tokens * rates.input + output_tokens * rates.output
 
     entry = %{
