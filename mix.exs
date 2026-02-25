@@ -61,7 +61,8 @@ defmodule Thinkfast.MixProject do
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"},
       {:req, "~> 0.5"},
-      {:dotenvy, "~> 0.8"}
+      {:dotenvy, "~> 0.8"},
+      {:earmark_parser, "~> 1.4"}
     ]
   end
 

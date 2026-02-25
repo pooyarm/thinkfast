@@ -5,6 +5,8 @@ defmodule ThinkfastWeb.ChatLive do
   alias ThinkFast.Codebase.Analyzer
   alias ThinkFast.Persona.Attributes
 
+  import ThinkfastWeb.Components.Markdown
+
   @pubsub Thinkfast.PubSub
 
   @persona_meta Attributes.all()
@@ -22,7 +24,8 @@ defmodule ThinkfastWeb.ChatLive do
        cost: %{total_cost: 0.0, total_input_tokens: 0, total_output_tokens: 0},
        session_info: nil,
        analyzer_ready: false,
-       error: nil
+       error: nil,
+       form_id: 0
      ), layout: false}
   end
 
@@ -41,6 +44,7 @@ defmodule ThinkfastWeb.ChatLive do
             typing={@typing}
             cost={@cost}
             repo_path={@repo_path}
+            form_id={@form_id}
           />
       <% end %>
     </div>
@@ -147,7 +151,7 @@ defmodule ThinkfastWeb.ChatLive do
     </div>
 
     <div class="shrink-0 border-t border-base-300 bg-base-200 px-4 py-3">
-      <form phx-submit="send_message" class="flex gap-3">
+      <form id={"chat-form-#{@form_id}"} phx-submit="send_message" class="flex gap-3">
         <input
           type="text"
           name="content"
@@ -155,8 +159,7 @@ defmodule ThinkfastWeb.ChatLive do
           class="input input-bordered flex-1 bg-base-300 focus:input-primary"
           autocomplete="off"
           autofocus
-          id="chat-input"
-          phx-hook="ScrollBottom"
+          id={"chat-input-#{@form_id}"}
         />
         <button type="submit" class="btn btn-primary">
           Send
@@ -187,8 +190,8 @@ defmodule ThinkfastWeb.ChatLive do
             {format_time(@msg.timestamp)}
           </span>
         </div>
-        <div class="text-sm text-base-content/85 whitespace-pre-wrap break-words leading-relaxed">
-          {@msg.content}
+        <div class="text-sm text-base-content/85 break-words leading-relaxed">
+          <.markdown content={@msg.content} />
         </div>
       </div>
     </div>
@@ -208,10 +211,36 @@ defmodule ThinkfastWeb.ChatLive do
             {format_time(@msg.timestamp)}
           </span>
         </div>
-        <div class="text-sm text-base-content/85 whitespace-pre-wrap break-words leading-relaxed">
-          {@msg.content}
+        <div class="text-sm text-base-content/85 break-words leading-relaxed">
+          <.markdown content={@msg.content} />
         </div>
       </div>
+    </div>
+    """
+  end
+
+  defp system_message(%{msg: %{subtype: :round_separator}} = assigns) do
+    ~H"""
+    <div class="divider text-base-content/30 text-xs my-4">{@msg.content}</div>
+    """
+  end
+
+  defp system_message(%{msg: %{subtype: :summary}} = assigns) do
+    ~H"""
+    <div class="mx-auto max-w-2xl my-4 p-4 rounded-lg bg-base-200 border border-primary/30">
+      <div class="text-xs font-semibold text-primary mb-2">Discussion Complete</div>
+      <div class="text-sm text-base-content/80 break-words">
+        <.markdown content={@msg.content} />
+      </div>
+    </div>
+    """
+  end
+
+  defp system_message(%{msg: %{subtype: :error}} = assigns) do
+    ~H"""
+    <div class="flex items-center gap-2 py-2 px-4 my-1">
+      <span class="text-warning text-xs">&#9888;</span>
+      <span class="text-xs text-warning/80 italic">{@msg.content}</span>
     </div>
     """
   end
@@ -247,25 +276,27 @@ defmodule ThinkfastWeb.ChatLive do
   def handle_event("start_session", %{"repo_path" => path}, socket) do
     path = String.trim(path)
 
-    if path == "" do
-      {:noreply, assign(socket, error: "Please enter a repository path.")}
-    else
-      case Supervisor.start_session(path) do
-        {:ok, session} ->
-          Phoenix.PubSub.subscribe(@pubsub, "discussion:#{session.session_id}")
-          Process.send_after(self(), :check_analyzer, 1_000)
+    case validate_repo_path(path) do
+      :ok ->
+        case Supervisor.start_session(path) do
+          {:ok, session} ->
+            Phoenix.PubSub.subscribe(@pubsub, "discussion:#{session.session_id}")
+            Process.send_after(self(), :check_analyzer, 1_000)
 
-          {:noreply,
-           assign(socket,
-             phase: :loading,
-             repo_path: path,
-             session_info: session,
-             error: nil
-           )}
+            {:noreply,
+             assign(socket,
+               phase: :loading,
+               repo_path: path,
+               session_info: session,
+               error: nil
+             )}
 
-        {:error, reason} ->
-          {:noreply, assign(socket, error: "Failed to start session: #{inspect(reason)}")}
-      end
+          {:error, reason} ->
+            {:noreply, assign(socket, error: "Failed to start session: #{inspect(reason)}")}
+        end
+
+      {:error, message} ->
+        {:noreply, assign(socket, repo_path: path, error: message)}
     end
   end
 
@@ -277,7 +308,7 @@ defmodule ThinkfastWeb.ChatLive do
       Orchestrator.human_message(socket.assigns.session_info.orchestrator, content)
     end
 
-    {:noreply, socket}
+    {:noreply, assign(socket, form_id: socket.assigns.form_id + 1)}
   end
 
   # --- Orchestrator Notifications ---
@@ -306,9 +337,10 @@ defmodule ThinkfastWeb.ChatLive do
       sender: "System",
       role: nil,
       color: nil,
-      content: "--- Round #{n} complete ---",
+      content: "Round #{n}",
       timestamp: DateTime.utc_now(),
-      type: :system
+      type: :system,
+      subtype: :round_separator
     }
 
     {:noreply, assign(socket, messages: socket.assigns.messages ++ [separator])}
@@ -330,7 +362,8 @@ defmodule ThinkfastWeb.ChatLive do
       color: nil,
       content: summary,
       timestamp: DateTime.utc_now(),
-      type: :system
+      type: :system,
+      subtype: :summary
     }
 
     {:noreply, assign(socket, messages: socket.assigns.messages ++ [msg], typing: nil)}
@@ -359,8 +392,34 @@ defmodule ThinkfastWeb.ChatLive do
 
   # --- Helpers ---
 
+  defp validate_repo_path(""), do: {:error, "Please enter a repository path."}
+
+  defp validate_repo_path(path) do
+    cond do
+      File.regular?(path) ->
+        {:error, "\"#{path}\" is a file, not a directory. Please provide a directory path."}
+
+      not File.dir?(path) ->
+        {:error, "Directory not found: #{path}"}
+
+      true ->
+        case File.ls(path) do
+          {:ok, []} -> {:error, "Repository appears to be empty."}
+          {:ok, _} -> :ok
+          {:error, reason} -> {:error, "Cannot read directory: #{inspect(reason)}"}
+        end
+    end
+  end
+
   defp build_display_message(msg) do
     meta = persona_meta(msg.sender)
+
+    subtype =
+      if msg.type == :system && String.contains?(msg.content, "couldn't respond") do
+        :error
+      else
+        :info
+      end
 
     %{
       id: System.unique_integer([:positive]),
@@ -369,7 +428,8 @@ defmodule ThinkfastWeb.ChatLive do
       color: (meta && meta.color) || nil,
       content: msg.content,
       timestamp: msg.timestamp,
-      type: msg.type
+      type: msg.type,
+      subtype: subtype
     }
   end
 

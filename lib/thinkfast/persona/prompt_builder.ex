@@ -29,6 +29,9 @@ defmodule ThinkFast.Persona.PromptBuilder do
 
     ## Discussion rules
     - You are in a live team discussion with your colleagues.
+    - Keep your response SHORT — 2-4 sentences max. This is a fast-paced group chat, not a blog post.
+    - Get to the point immediately. No lengthy preambles or summaries of what others said.
+    - One key point per message. If you have multiple points, pick the most important one.
     - You MUST reference at least one colleague's previous statement by name. Agree with it, challenge it, build on it, or ask a follow-up.
     - When you make a technical statement, reference specific files, functions, or code sections from the codebase. Do not give generic advice.
     - If you want to propose a decision or conclusion, explicitly state it as: "I propose we..." or "My recommendation is..."
