@@ -10,10 +10,12 @@ defmodule ThinkFast.Codebase.Analyzer do
   require Logger
 
   alias ThinkFast.Codebase.{FileTree, TechDetector}
+  alias ThinkFast.Cost.Tracker, as: CostTracker
   alias ThinkFast.LLM.Client
 
   defstruct [
     :repo_path,
+    :cost_tracker_pid,
     :files,
     :tech_stack,
     :tree_string,
@@ -25,8 +27,8 @@ defmodule ThinkFast.Codebase.Analyzer do
 
   # --- Public API ---
 
-  def start_link(repo_path, opts \\ []) do
-    GenServer.start_link(__MODULE__, repo_path, opts)
+  def start_link({repo_path, cost_tracker_pid}, opts \\ []) do
+    GenServer.start_link(__MODULE__, {repo_path, cost_tracker_pid}, opts)
   end
 
   @doc """
@@ -59,7 +61,7 @@ defmodule ThinkFast.Codebase.Analyzer do
   # --- Callbacks ---
 
   @impl true
-  def init(repo_path) do
+  def init({repo_path, cost_tracker_pid}) do
     Logger.info("Analyzing repository at #{repo_path}...")
 
     files = FileTree.walk(repo_path)
@@ -69,6 +71,7 @@ defmodule ThinkFast.Codebase.Analyzer do
 
     state = %__MODULE__{
       repo_path: repo_path,
+      cost_tracker_pid: cost_tracker_pid,
       files: files,
       tech_stack: tech_stack,
       tree_string: tree_string,
@@ -82,9 +85,10 @@ defmodule ThinkFast.Codebase.Analyzer do
   @impl true
   def handle_continue(:generate_overview, state) do
     parent = self()
+    cost_tracker_pid = state.cost_tracker_pid
 
     Task.start(fn ->
-      overview = generate_overview(state.tree_string, state.stack_string)
+      overview = generate_overview(state.tree_string, state.stack_string, cost_tracker_pid)
       send(parent, {:overview_ready, overview})
     end)
 
@@ -153,7 +157,7 @@ defmodule ThinkFast.Codebase.Analyzer do
 
         case File.read(full_path) do
           {:ok, contents} ->
-            case summarize_file(relative_path, contents) do
+            case summarize_file(relative_path, contents, state.cost_tracker_pid) do
               {:ok, summary} ->
                 new_cache = Map.put(state.summary_cache, relative_path, summary)
                 new_file_cache = Map.put(state.file_cache, relative_path, contents)
@@ -176,7 +180,7 @@ defmodule ThinkFast.Codebase.Analyzer do
 
   # --- Private ---
 
-  defp generate_overview(tree_string, stack_string) do
+  defp generate_overview(tree_string, stack_string, cost_tracker_pid) do
     system = "You are a code analysis tool. Be specific and reference file paths."
 
     user_msg =
@@ -185,7 +189,8 @@ defmodule ThinkFast.Codebase.Analyzer do
         "directories and files.\n\n## File tree\n#{tree_string}\n\n## #{stack_string}"
 
     case Client.chat(:fast, system, [%{role: "user", content: user_msg}]) do
-      {:ok, %{content: content}} ->
+      {:ok, %{content: content, usage: usage}} ->
+        record_cost(cost_tracker_pid, usage, "System:overview")
         Logger.info("Codebase overview generated successfully.")
         content
 
@@ -196,7 +201,7 @@ defmodule ThinkFast.Codebase.Analyzer do
     end
   end
 
-  defp summarize_file(path, contents) do
+  defp summarize_file(path, contents, cost_tracker_pid) do
     system = "You are a code analysis tool. Be specific and concise."
 
     user_msg =
@@ -204,8 +209,22 @@ defmodule ThinkFast.Codebase.Analyzer do
         "into the project. Keep it to 2-3 paragraphs.\n\nFile: #{path}\n\n```\n#{contents}\n```"
 
     case Client.chat(:fast, system, [%{role: "user", content: user_msg}]) do
-      {:ok, %{content: summary}} -> {:ok, summary}
-      {:error, reason} -> {:error, reason}
+      {:ok, %{content: summary, usage: usage}} ->
+        record_cost(cost_tracker_pid, usage, "System:analysis")
+        {:ok, summary}
+
+      {:error, reason} ->
+        {:error, reason}
     end
+  end
+
+  defp record_cost(cost_tracker_pid, usage, label) do
+    CostTracker.record(
+      cost_tracker_pid,
+      :fast,
+      usage.input_tokens,
+      usage.output_tokens,
+      label
+    )
   end
 end

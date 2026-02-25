@@ -119,8 +119,8 @@ defmodule ThinkFast.Discussion.Supervisor do
     session_id = Base.encode16(:crypto.strong_rand_bytes(8))
     debug? = Keyword.get(opts, :debug?, false)
 
-    with {:ok, analyzer_pid} <- start_child(sup_pid, {Analyzer, repo_path}),
-         {:ok, cost_pid} <- start_child(sup_pid, CostTracker),
+    with {:ok, cost_pid} <- start_child(sup_pid, CostTracker),
+         {:ok, analyzer_pid} <- start_child(sup_pid, {Analyzer, {repo_path, cost_pid}}),
          {:ok, personas} <- start_personas(sup_pid),
          {:ok, orch_pid} <-
            start_child(

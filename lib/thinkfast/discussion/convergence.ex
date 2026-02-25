@@ -6,6 +6,7 @@ defmodule ThinkFast.Discussion.Convergence do
 
   require Logger
 
+  alias ThinkFast.Cost.Tracker, as: CostTracker
   alias ThinkFast.LLM.Client
 
   @type message :: %{sender: String.t(), content: String.t()}
@@ -20,9 +21,9 @@ defmodule ThinkFast.Discussion.Convergence do
   - `{:converged, summary}` — team reached agreement
   - `{:max_rounds, summary}` — max rounds hit
   """
-  @spec check([message()], non_neg_integer(), non_neg_integer(), String.t()) :: result()
-  def check(round_messages, round_number, max_rounds, topic) do
-    case evaluate_with_llm(round_messages, topic) do
+  @spec check([message()], non_neg_integer(), non_neg_integer(), String.t(), pid()) :: result()
+  def check(round_messages, round_number, max_rounds, topic, cost_tracker_pid) do
+    case evaluate_with_llm(round_messages, topic, cost_tracker_pid) do
       {:ok, %{"answered" => true, "answer" => answer, "disagreement" => false}} ->
         {:converged, "**Team Decision Reached**\n\n#{answer}"}
 
@@ -50,7 +51,7 @@ defmodule ThinkFast.Discussion.Convergence do
     end
   end
 
-  defp evaluate_with_llm(round_messages, topic) do
+  defp evaluate_with_llm(round_messages, topic, cost_tracker_pid) do
     formatted =
       round_messages
       |> Enum.map(fn msg -> "#{msg.sender}: #{msg.content}" end)
@@ -70,8 +71,19 @@ defmodule ThinkFast.Discussion.Convergence do
     """
 
     case Client.chat(:fast, system, [%{role: "user", content: user_msg}], max_tokens: 256) do
-      {:ok, %{content: content}} -> parse_json_response(content)
-      {:error, _} = error -> error
+      {:ok, %{content: content, usage: usage}} ->
+        CostTracker.record(
+          cost_tracker_pid,
+          :fast,
+          usage.input_tokens,
+          usage.output_tokens,
+          "System:convergence"
+        )
+
+        parse_json_response(content)
+
+      {:error, _} = error ->
+        error
     end
   end
 

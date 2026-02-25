@@ -319,7 +319,13 @@ defmodule ThinkFast.Discussion.Orchestrator do
 
     notify(session_id, {:round_complete, round_number})
 
-    case Convergence.check(agent_messages, round_number, @max_rounds, topic) do
+    convergence_result =
+      Convergence.check(agent_messages, round_number, @max_rounds, topic, cost_tracker_pid)
+
+    cost_info = CostTracker.get_cost(cost_tracker_pid)
+    notify(session_id, {:cost_updated, cost_info})
+
+    case convergence_result do
       :continue ->
         run_discussion_loop(
           orchestrator,
