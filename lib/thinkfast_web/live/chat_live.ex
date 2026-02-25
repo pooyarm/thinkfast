@@ -14,7 +14,7 @@ defmodule ThinkfastWeb.ChatLive do
                |> Map.new()
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(params, _session, socket) do
     {:ok,
      assign(socket,
        phase: :setup,
@@ -25,7 +25,8 @@ defmodule ThinkfastWeb.ChatLive do
        session_info: nil,
        analyzer_ready: false,
        error: nil,
-       form_id: 0
+       form_id: 0,
+       debug: params["debug"] != nil
      ), layout: false}
   end
 
@@ -45,6 +46,7 @@ defmodule ThinkfastWeb.ChatLive do
             cost={@cost}
             repo_path={@repo_path}
             form_id={@form_id}
+            debug={@debug}
           />
       <% end %>
     </div>
@@ -121,6 +123,9 @@ defmodule ThinkfastWeb.ChatLive do
       </div>
       <div class="flex-none hidden sm:block">
         <span class="text-xs font-mono text-base-content/50">{@repo_path}</span>
+      </div>
+      <div :if={@debug} class="flex-none ml-4">
+        <div class="badge badge-warning badge-sm font-mono text-xs">DEBUG</div>
       </div>
       <div class="flex-none ml-6">
         <div class="badge badge-ghost font-mono text-xs gap-1">
@@ -236,6 +241,15 @@ defmodule ThinkfastWeb.ChatLive do
     """
   end
 
+  defp system_message(%{msg: %{subtype: :debug}} = assigns) do
+    ~H"""
+    <div class="flex items-center gap-2 py-1 px-4 ml-12">
+      <span class="text-xs text-base-content/30 font-mono">&gt;</span>
+      <span class="text-xs text-base-content/40 font-mono">{@msg.content}</span>
+    </div>
+    """
+  end
+
   defp system_message(%{msg: %{subtype: :error}} = assigns) do
     ~H"""
     <div class="flex items-center gap-2 py-2 px-4 my-1">
@@ -278,7 +292,7 @@ defmodule ThinkfastWeb.ChatLive do
 
     case validate_repo_path(path) do
       :ok ->
-        case Supervisor.start_session(path) do
+        case Supervisor.start_session(path, debug?: socket.assigns.debug) do
           {:ok, session} ->
             Phoenix.PubSub.subscribe(@pubsub, "discussion:#{session.session_id}")
             Process.send_after(self(), :check_analyzer, 1_000)
@@ -370,6 +384,16 @@ defmodule ThinkfastWeb.ChatLive do
   end
 
   @impl true
+  def handle_info({:orchestrator, {:debug, event}}, socket) do
+    if socket.assigns.debug do
+      debug_msg = build_debug_message(event)
+      {:noreply, assign(socket, messages: socket.assigns.messages ++ [debug_msg])}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  @impl true
   def handle_info(:check_analyzer, socket) do
     case socket.assigns.session_info do
       nil ->
@@ -443,4 +467,88 @@ defmodule ThinkfastWeb.ChatLive do
 
   defp format_tokens(n) when n >= 1_000, do: "#{Float.round(n / 1_000, 1)}k"
   defp format_tokens(n), do: "#{n}"
+
+  defp build_debug_message({:tool_call, persona, "search_files", %{"query" => query}}) do
+    %{
+      id: System.unique_integer([:positive]),
+      sender: "System",
+      role: nil,
+      color: nil,
+      content: "#{persona} searching for \"#{query}\"...",
+      timestamp: DateTime.utc_now(),
+      type: :system,
+      subtype: :debug
+    }
+  end
+
+  defp build_debug_message({:tool_call, persona, "read_file", %{"path" => path}}) do
+    %{
+      id: System.unique_integer([:positive]),
+      sender: "System",
+      role: nil,
+      color: nil,
+      content: "#{persona} reading #{path}",
+      timestamp: DateTime.utc_now(),
+      type: :system,
+      subtype: :debug
+    }
+  end
+
+  defp build_debug_message({:tool_call, persona, "get_file_summary", %{"path" => path}}) do
+    %{
+      id: System.unique_integer([:positive]),
+      sender: "System",
+      role: nil,
+      color: nil,
+      content: "#{persona} analyzing #{path}",
+      timestamp: DateTime.utc_now(),
+      type: :system,
+      subtype: :debug
+    }
+  end
+
+  defp build_debug_message({:tool_result, persona, "search_files", result}) do
+    count =
+      case Jason.decode(result) do
+        {:ok, %{"count" => c}} -> c
+        _ -> "?"
+      end
+
+    %{
+      id: System.unique_integer([:positive]),
+      sender: "System",
+      role: nil,
+      color: nil,
+      content: "#{persona} found #{count} files",
+      timestamp: DateTime.utc_now(),
+      type: :system,
+      subtype: :debug
+    }
+  end
+
+  defp build_debug_message({:tool_result, persona, tool_name, _result}) do
+    %{
+      id: System.unique_integer([:positive]),
+      sender: "System",
+      role: nil,
+      color: nil,
+      content: "#{persona} got #{tool_name} result",
+      timestamp: DateTime.utc_now(),
+      type: :system,
+      subtype: :debug
+    }
+  end
+
+  defp build_debug_message({:tool_call, persona, tool_name, _input}) do
+    %{
+      id: System.unique_integer([:positive]),
+      sender: "System",
+      role: nil,
+      color: nil,
+      content: "#{persona} calling #{tool_name}",
+      timestamp: DateTime.utc_now(),
+      type: :system,
+      subtype: :debug
+    }
+  end
 end

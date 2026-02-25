@@ -5,7 +5,7 @@ defmodule ThinkFast.Codebase.FileTree do
   """
 
   @excluded_dirs MapSet.new([
-    ".git", "node_modules", "_build", "deps", "vendor", "dist", ".next",
+    ".git", "node_modules", "_build", "deps", "dist", ".next",
     "__pycache__", ".elixir_ls", ".cache", "target", "build", "out",
     ".svn", ".hg", ".DS_Store", "coverage", ".nyc_output", ".pytest_cache",
     ".mypy_cache", ".tox", ".gradle", ".idea", ".vscode"

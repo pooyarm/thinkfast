@@ -26,9 +26,12 @@ defmodule ThinkFast.Discussion.Supervisor do
   @doc """
   Starts a full session: Analyzer, CostTracker, 7 Personas, Orchestrator.
   Returns `{:ok, session_map}` or `{:error, reason}`.
+
+  ## Options
+    - `:debug?` — Enable debug mode for tool-call visibility (default: false)
   """
-  def start_session(repo_path) do
-    GenServer.call(@name, {:start_session, repo_path}, 30_000)
+  def start_session(repo_path, opts \\ []) do
+    GenServer.call(@name, {:start_session, repo_path, opts}, 30_000)
   end
 
   @doc "Terminates all session processes and resets to idle."
@@ -50,8 +53,8 @@ defmodule ThinkFast.Discussion.Supervisor do
   end
 
   @impl true
-  def handle_call({:start_session, repo_path}, _from, %{session: nil} = state) do
-    case do_start_session(state.sup_pid, repo_path) do
+  def handle_call({:start_session, repo_path, opts}, _from, %{session: nil} = state) do
+    case do_start_session(state.sup_pid, repo_path, opts) do
       {:ok, session} ->
         {:reply, {:ok, session}, %{state | session: session}}
 
@@ -62,7 +65,7 @@ defmodule ThinkFast.Discussion.Supervisor do
   end
 
   @impl true
-  def handle_call({:start_session, _repo_path}, _from, state) do
+  def handle_call({:start_session, _repo_path, _opts}, _from, state) do
     {:reply, {:error, :session_already_active}, state}
   end
 
@@ -85,8 +88,9 @@ defmodule ThinkFast.Discussion.Supervisor do
 
   # --- Private ---
 
-  defp do_start_session(sup_pid, repo_path) do
+  defp do_start_session(sup_pid, repo_path, opts) do
     session_id = Base.encode16(:crypto.strong_rand_bytes(8))
+    debug? = Keyword.get(opts, :debug?, false)
 
     with {:ok, analyzer_pid} <- start_child(sup_pid, {Analyzer, repo_path}),
          {:ok, cost_pid} <- start_child(sup_pid, CostTracker),
@@ -95,7 +99,8 @@ defmodule ThinkFast.Discussion.Supervisor do
            session_id: session_id,
            personas: personas,
            analyzer_pid: analyzer_pid,
-           cost_tracker_pid: cost_pid
+           cost_tracker_pid: cost_pid,
+           debug?: debug?
          ]}) do
       session = %{
         session_id: session_id,

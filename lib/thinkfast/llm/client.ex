@@ -30,21 +30,24 @@ defmodule ThinkFast.LLM.Client do
     - `messages` - List of `%{role: "user" | "assistant", content: "..."}` maps
     - `opts` - Optional keyword list:
       - `:max_tokens` - Max tokens in response (default: #{@default_max_tokens})
+      - `:tools` - List of tool definition maps for Anthropic tool use
   """
   @spec chat(model(), String.t(), [message()], keyword()) :: chat_result()
   def chat(model, system_prompt, messages, opts \\ []) do
     model_string = Map.fetch!(@models, model)
     max_tokens = Keyword.get(opts, :max_tokens, @default_max_tokens)
+    tools = Keyword.get(opts, :tools)
 
-    body =
-      Jason.encode!(%{
-        model: model_string,
-        max_tokens: max_tokens,
-        system: system_prompt,
-        messages: messages
-      })
+    body = %{
+      model: model_string,
+      max_tokens: max_tokens,
+      system: system_prompt,
+      messages: messages
+    }
 
-    do_request(body)
+    body = if tools, do: Map.put(body, :tools, tools), else: body
+
+    do_request(Jason.encode!(body))
   end
 
   defp do_request(body) do
@@ -113,7 +116,38 @@ defmodule ThinkFast.LLM.Client do
     )
   end
 
-  defp parse_success(%{"content" => [%{"text" => text} | _], "usage" => usage}) do
+  defp parse_success(%{"stop_reason" => "tool_use", "content" => content, "usage" => usage}) do
+    tool_blocks =
+      Enum.filter(content, fn block -> block["type"] == "tool_use" end)
+      |> Enum.map(fn block ->
+        %{id: block["id"], name: block["name"], input: block["input"]}
+      end)
+
+    text =
+      Enum.find_value(content, nil, fn
+        %{"type" => "text", "text" => t} -> t
+        _ -> nil
+      end)
+
+    {:ok,
+     %{
+       tool_use: tool_blocks,
+       text: text,
+       raw_content: content,
+       usage: %{
+         input_tokens: usage["input_tokens"],
+         output_tokens: usage["output_tokens"]
+       }
+     }}
+  end
+
+  defp parse_success(%{"content" => content, "usage" => usage}) when is_list(content) do
+    text =
+      Enum.find_value(content, "", fn
+        %{"type" => "text", "text" => t} -> t
+        _ -> nil
+      end) || ""
+
     {:ok,
      %{
        content: text,
@@ -135,6 +169,12 @@ defmodule ThinkFast.LLM.Client do
     case retry_after do
       nil ->
         backoff(attempt)
+
+      [value] ->
+        case Integer.parse(value) do
+          {seconds, _} -> seconds * 1_000
+          :error -> backoff(attempt)
+        end
 
       value ->
         case Integer.parse(value) do
