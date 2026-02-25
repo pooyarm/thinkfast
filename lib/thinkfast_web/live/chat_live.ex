@@ -2,7 +2,7 @@ defmodule ThinkfastWeb.ChatLive do
   use ThinkfastWeb, :live_view
 
   alias ThinkFast.Discussion.{Supervisor, Orchestrator}
-  alias ThinkFast.Codebase.Analyzer
+  alias ThinkFast.Codebase.{Analyzer, GitCloner}
   alias ThinkFast.Persona.Attributes
 
   import ThinkfastWeb.Components.Markdown
@@ -19,6 +19,8 @@ defmodule ThinkfastWeb.ChatLive do
      assign(socket,
        phase: :setup,
        repo_path: "",
+       display_path: "",
+       temp_dir: nil,
        messages: [],
        typing: nil,
        cost: %{total_cost: 0.0, total_input_tokens: 0, total_output_tokens: 0},
@@ -37,14 +39,16 @@ defmodule ThinkfastWeb.ChatLive do
       <%= case @phase do %>
         <% :setup -> %>
           <.setup_screen repo_path={@repo_path} error={@error} />
+        <% :cloning -> %>
+          <.cloning_screen display_path={@display_path} />
         <% :loading -> %>
-          <.loading_screen repo_path={@repo_path} />
+          <.loading_screen display_path={@display_path} />
         <% :chatting -> %>
           <.chat_screen
             messages={@messages}
             typing={@typing}
             cost={@cost}
-            repo_path={@repo_path}
+            display_path={@display_path}
             form_id={@form_id}
             debug={@debug}
           />
@@ -72,13 +76,13 @@ defmodule ThinkfastWeb.ChatLive do
           <div class="card-body gap-6">
             <div class="form-control">
               <label class="label">
-                <span class="label-text text-base font-medium">Repository path</span>
+                <span class="label-text text-base font-medium">Repository path or URL</span>
               </label>
               <input
                 type="text"
                 name="repo_path"
                 value={@repo_path}
-                placeholder="/path/to/your/project"
+                placeholder="/path/to/project or https://github.com/user/repo"
                 class="input input-bordered w-full bg-base-300 focus:input-primary"
                 autofocus
                 required
@@ -101,13 +105,25 @@ defmodule ThinkfastWeb.ChatLive do
 
   # --- Loading Screen ---
 
+  defp cloning_screen(assigns) do
+    ~H"""
+    <div class="flex-1 flex items-center justify-center">
+      <div class="text-center">
+        <span class="loading loading-spinner loading-lg text-primary"></span>
+        <p class="mt-6 text-lg text-base-content/80">Cloning repository...</p>
+        <p class="mt-2 text-sm text-base-content/50 font-mono">{@display_path}</p>
+      </div>
+    </div>
+    """
+  end
+
   defp loading_screen(assigns) do
     ~H"""
     <div class="flex-1 flex items-center justify-center">
       <div class="text-center">
         <span class="loading loading-spinner loading-lg text-primary"></span>
         <p class="mt-6 text-lg text-base-content/80">Analyzing repository...</p>
-        <p class="mt-2 text-sm text-base-content/50 font-mono">{@repo_path}</p>
+        <p class="mt-2 text-sm text-base-content/50 font-mono">{@display_path}</p>
       </div>
     </div>
     """
@@ -122,7 +138,7 @@ defmodule ThinkfastWeb.ChatLive do
         <span class="text-lg font-bold tracking-tight">ThinkFast</span>
       </div>
       <div class="flex-none hidden sm:block">
-        <span class="text-xs font-mono text-base-content/50">{@repo_path}</span>
+        <span class="text-xs font-mono text-base-content/50">{@display_path}</span>
       </div>
       <div :if={@debug} class="flex-none ml-4">
         <div class="badge badge-warning badge-sm font-mono text-xs">DEBUG</div>
@@ -291,23 +307,20 @@ defmodule ThinkfastWeb.ChatLive do
     path = String.trim(path)
 
     case validate_repo_path(path) do
+      {:ok, :git_url} ->
+        lv = self()
+        Task.start(fn -> send(lv, {:clone_done, GitCloner.clone(path)}) end)
+
+        {:noreply,
+         assign(socket,
+           phase: :cloning,
+           repo_path: path,
+           display_path: GitCloner.display_name(path),
+           error: nil
+         )}
+
       :ok ->
-        case Supervisor.start_session(path, debug?: socket.assigns.debug) do
-          {:ok, session} ->
-            Phoenix.PubSub.subscribe(@pubsub, "discussion:#{session.session_id}")
-            Process.send_after(self(), :check_analyzer, 1_000)
-
-            {:noreply,
-             assign(socket,
-               phase: :loading,
-               repo_path: path,
-               session_info: session,
-               error: nil
-             )}
-
-          {:error, reason} ->
-            {:noreply, assign(socket, error: "Failed to start session: #{inspect(reason)}")}
-        end
+        start_local_session(path, socket)
 
       {:error, message} ->
         {:noreply, assign(socket, repo_path: path, error: message)}
@@ -394,6 +407,17 @@ defmodule ThinkfastWeb.ChatLive do
   end
 
   @impl true
+  def handle_info({:clone_done, {:ok, temp_dir}}, socket) do
+    socket = assign(socket, temp_dir: temp_dir)
+    start_local_session(temp_dir, socket)
+  end
+
+  @impl true
+  def handle_info({:clone_done, {:error, reason}}, socket) do
+    {:noreply, assign(socket, phase: :setup, error: reason)}
+  end
+
+  @impl true
   def handle_info(:check_analyzer, socket) do
     case socket.assigns.session_info do
       nil ->
@@ -419,13 +443,45 @@ defmodule ThinkfastWeb.ChatLive do
     if session = socket.assigns[:session_info] do
       Supervisor.stop_session(session.session_id)
     end
+
+    GitCloner.cleanup(socket.assigns[:temp_dir])
   end
 
   # --- Helpers ---
 
-  defp validate_repo_path(""), do: {:error, "Please enter a repository path."}
+  defp start_local_session(path, socket) do
+    case Supervisor.start_session(path, debug?: socket.assigns.debug) do
+      {:ok, session} ->
+        Phoenix.PubSub.subscribe(@pubsub, "discussion:#{session.session_id}")
+        Process.send_after(self(), :check_analyzer, 1_000)
+
+        display = if socket.assigns.display_path != "", do: socket.assigns.display_path, else: path
+
+        {:noreply,
+         assign(socket,
+           phase: :loading,
+           repo_path: path,
+           display_path: display,
+           session_info: session,
+           error: nil
+         )}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, error: "Failed to start session: #{inspect(reason)}")}
+    end
+  end
+
+  defp validate_repo_path(""), do: {:error, "Please enter a repository path or URL."}
 
   defp validate_repo_path(path) do
+    if GitCloner.git_url?(path) do
+      {:ok, :git_url}
+    else
+      validate_local_path(path)
+    end
+  end
+
+  defp validate_local_path(path) do
     cond do
       File.regular?(path) ->
         {:error, "\"#{path}\" is a file, not a directory. Please provide a directory path."}

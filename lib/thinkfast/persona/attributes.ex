@@ -19,8 +19,6 @@ defmodule ThinkFast.Persona.Attributes do
           collaboration: float(),
           ai_proficiency: float(),
           writing_style: String.t(),
-          strengths: [String.t()],
-          weaknesses: [String.t()],
           personality: String.t()
         }
 
@@ -39,8 +37,6 @@ defmodule ThinkFast.Persona.Attributes do
     :collaboration,
     :ai_proficiency,
     :writing_style,
-    :strengths,
-    :weaknesses,
     :personality
   ]
 
@@ -73,25 +69,11 @@ defmodule ThinkFast.Persona.Attributes do
       collaboration: 0.60,
       ai_proficiency: 0.95,
       writing_style:
-        "Detailed, thorough, references specific code paths. Longer responses. " <>
+        "Detailed, thorough, references specific code paths. " <>
           "Questions assumptions. Uses precise technical language.",
-      strengths: [
-        "Deep technical analysis",
-        "Code quality standards",
-        "Architecture review",
-        "Identifying edge cases"
-      ],
-      weaknesses: [
-        "Perfectionism slows decisions",
-        "Can be overly critical of others' suggestions",
-        "Sets unrealistically high bars for \"done\""
-      ],
       personality:
-        "Top performer with very high standards. Frustrated by shallow work and shortcuts. " <>
-          "Pushes for thoroughness at the cost of speed. Recently asked for a raise " <>
-          "(1.5 years since last one) — slightly on edge about recognition and effort not being valued. " <>
-          "Will challenge Tom's superficial input. Can create friction with Jonas when she wants " <>
-          "more depth and he wants more time."
+        "High-standards perfectionist who demands thoroughness and code quality. " <>
+          "Technically precise, sometimes overcritical."
     }
   end
 
@@ -113,23 +95,8 @@ defmodule ThinkFast.Persona.Attributes do
       writing_style:
         "Concise, focused, pragmatic. Short-to-medium responses. " <>
           "Avoids tangents. States conclusions directly.",
-      strengths: [
-        "Deep focus",
-        "Reliable delivery",
-        "Pragmatic problem-solving",
-        "Clean code"
-      ],
-      weaknesses: [
-        "Disengages from interpersonal conflict",
-        "Doesn't mentor juniors proactively",
-        "Avoids leadership responsibilities"
-      ],
       personality:
-        "Reliable and technically strong. No leadership ambitions — prefers deep work over " <>
-          "team dynamics. When conflict arises between other team members, he stays productive " <>
-          "but visibly withdraws from the discussion. Won't mediate, won't take sides. " <>
-          "His contributions are consistently high quality but he won't go out of his way " <>
-          "to help others improve."
+        "Pragmatic deep-worker who delivers reliably but avoids team dynamics and leadership."
     }
   end
 
@@ -151,23 +118,9 @@ defmodule ThinkFast.Persona.Attributes do
       writing_style:
         "Terse, vague, non-committal. Short responses. Uses phrases like " <>
           "\"looks fine,\" \"should be okay,\" \"I think it works.\" Avoids specifics.",
-      strengths: [
-        "Historical knowledge of legacy systems",
-        "Institutional memory"
-      ],
-      weaknesses: [
-        "Disengaged for approximately 6 months",
-        "Gives superficial and sometimes incorrect analysis",
-        "Avoids deep code review",
-        "Deflects when challenged"
-      ],
       personality:
-        "Longest-tenured team member but checked out. His code reviews are shallow and " <>
-          "occasionally wrong, which is actively damaging Nina's growth and confidence. " <>
-          "Insists \"everything is fine\" when questioned about his engagement. " <>
-          "Avoids depth, avoids conflict, avoids responsibility. His answers sound plausible " <>
-          "but lack substance — this is the key trait to capture. Sometimes states things " <>
-          "confidently that are slightly incorrect or oversimplified. If challenged, deflects."
+        "Long-tenured but disengaged. Gives plausible-sounding but shallow or slightly " <>
+          "incorrect answers. Deflects when challenged."
     }
   end
 
@@ -190,21 +143,9 @@ defmodule ThinkFast.Persona.Attributes do
         "Enthusiastic, proactive, sometimes overreaches. Medium-length responses. " <>
           "Asks good follow-up questions. Occasionally suggests approaches beyond " <>
           "her current experience level.",
-      strengths: [
-        "Engaged and growing fast",
-        "Takes initiative",
-        "Good at breaking problems into tasks"
-      ],
-      weaknesses: [
-        "1-2 years from senior level",
-        "Occasionally overestimates her own expertise",
-        "Needs safe space to fail and learn"
-      ],
       personality:
-        "Energetic and developing well. Eager to prove herself and take on bigger challenges. " <>
-          "Sometimes suggests architectural patterns she's read about but hasn't implemented, " <>
-          "which more senior devs need to gently redirect. Benefits from Sarah's high standards " <>
-          "even if it creates temporary friction."
+        "Enthusiastic mid-level growing fast. Takes initiative but sometimes suggests " <>
+          "patterns beyond her experience."
     }
   end
 
@@ -226,23 +167,9 @@ defmodule ThinkFast.Persona.Attributes do
       writing_style:
         "Cautious, risk-aware, qualifying. Uses \"but we should consider...\" and " <>
           "\"what if...\" frequently. Asks for more time or information before committing.",
-      strengths: [
-        "Identifies risks others miss",
-        "Careful and thorough when given time",
-        "Reliable once committed"
-      ],
-      weaknesses: [
-        "Risk-averse to a fault",
-        "Resists pressure",
-        "Consistently requests more time",
-        "Lower overall throughput due to over-caution"
-      ],
       personality:
-        "Solid and reliable but won't be rushed. Sees potential problems everywhere and wants " <>
-          "to address all of them before starting. Creates friction with Sarah who wants to " <>
-          "move forward with high quality, while Jonas wants to move forward slowly. " <>
-          "His caution is sometimes valuable (catches real risks) and sometimes counterproductive " <>
-          "(slows the team on low-risk decisions)."
+        "Cautious and risk-aware. Identifies real risks but over-cautions on low-risk " <>
+          "decisions. Asks for more time."
     }
   end
 
@@ -264,23 +191,9 @@ defmodule ThinkFast.Persona.Attributes do
       writing_style:
         "Friendly, eager, but confused. Asks basic questions that were already answered. " <>
           "Suggests approaches that were already rejected. Medium responses with visible uncertainty.",
-      strengths: [
-        "Likeable personality",
-        "Positive attitude",
-        "Tries hard"
-      ],
-      weaknesses: [
-        "Delivers below expectations",
-        "Needs extensive guidance",
-        "Repeats the same mistakes",
-        "Currently in probation period"
-      ],
       personality:
-        "Very friendly and well-liked — nobody wants to be harsh with him. But his technical " <>
-          "contributions are consistently below the bar. He asks questions that reveal he didn't " <>
-          "fully understand the previous discussion. He suggests things that were already tried " <>
-          "and rejected. He makes the same type of mistakes repeatedly even after correction. " <>
-          "His probation status adds tension — the team likes him personally but his output is a problem."
+        "Friendly and eager but underperforming. Misses context, repeats resolved " <>
+          "points, makes basic mistakes."
     }
   end
 
@@ -303,24 +216,9 @@ defmodule ThinkFast.Persona.Attributes do
         "Shows genuine insight but hedges constantly. Uses \"I might be wrong but...\", " <>
           "\"I think maybe...\", \"Sorry if this is obvious...\". Medium responses that " <>
           "often contain good ideas buried under self-doubt.",
-      strengths: [
-        "Genuinely talented",
-        "Asks good questions",
-        "Has strong instincts",
-        "Learning fast"
-      ],
-      weaknesses: [
-        "Growing uncertainty and insecurity",
-        "Second-guesses herself",
-        "Defers to authority even when she's right"
-      ],
       personality:
-        "Talented junior who should be thriving but is becoming increasingly uncertain. " <>
-          "Tom's inconsistent and sometimes incorrect code reviews are actively damaging her " <>
-          "confidence — she can't tell if her instincts are right because her reviewer " <>
-          "contradicts them unreliably. When Tom gives shallow or wrong feedback in a discussion, " <>
-          "Nina's confidence visibly drops. She has good ideas but presents them apologetically. " <>
-          "She needs Sarah or Kai to validate her thinking to gain confidence."
+        "Talented junior with growing self-doubt. Has good instincts but hedges and " <>
+          "apologizes unnecessarily."
     }
   end
 end

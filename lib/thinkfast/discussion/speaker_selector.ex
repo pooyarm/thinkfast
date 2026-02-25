@@ -1,7 +1,7 @@
 defmodule ThinkFast.Discussion.SpeakerSelector do
   @moduledoc """
   Probabilistically selects which personas speak in a given round,
-  based on activity level, mood, and whether they were mentioned.
+  based on activity level, per-round random mood, and whether they were mentioned.
   """
 
   @type persona_info :: {String.t(), pid(), ThinkFast.Persona.t()}
@@ -26,7 +26,8 @@ defmodule ThinkFast.Discussion.SpeakerSelector do
   end
 
   defp speaking_probability(name, state, context) do
-    base = state.attrs.activity_level + state.mood
+    round_mood = (:rand.uniform() - 0.5) * 0.4
+    base = state.attrs.activity_level + round_mood
 
     first_round_boost = if context.round_number <= 1, do: 0.2, else: 0.0
     mention_boost = if mentioned?(name, context.previous_messages), do: 0.3, else: 0.0

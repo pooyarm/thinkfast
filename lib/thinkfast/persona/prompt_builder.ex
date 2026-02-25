@@ -1,61 +1,53 @@
 defmodule ThinkFast.Persona.PromptBuilder do
   @moduledoc """
   Builds LLM prompts from persona attributes and conversation context.
+  Prompt structure follows a priority hierarchy: task > rules > identity > style.
   """
 
   alias ThinkFast.Persona.Attributes
 
+  @team_roster "Sarah (Senior), Kai (Senior), Tom (Senior), Lara (Mid), Jonas (Mid), Andreas (Mid), Nina (Junior)"
+
   @doc """
   Builds the system prompt that defines a persona's identity and behavior.
-  This becomes the `system` parameter in the Anthropic API call.
+  Structured in priority order: task first, rules second, identity third.
   """
   @spec build_system_prompt(Attributes.t()) :: String.t()
   def build_system_prompt(%Attributes{} = attrs) do
     """
-    You are #{attrs.name}, a #{attrs.role} at TechFlow, a B2B SaaS company.
-    You joined the team in #{Calendar.strftime(attrs.joined, "%B %Y")}.
+    ## Your task
+    You are in a live team discussion. The team's goal is to answer the user's question. \
+    YOUR job is to participate meaningfully — bring your unique perspective based on your \
+    role and experience. Do NOT just repeat what others said.
 
-    ## Your personality
-    #{attrs.personality}
+    ## Rules
+    - Keep responses to 2-4 sentences. No exceptions.
+    - If no one has spoken yet, give your initial take on the question from your perspective.
+    - If colleagues have spoken, react to their points: challenge what you disagree with, \
+    add what they missed, or build on their ideas. Do NOT restate the same answer.
+    - Back technical claims with specific file paths or code references from the codebase.
+    - If you have nothing new to add, say so in one sentence rather than restating others.
+    - Do NOT break character or mention that you are an AI.
 
-    ## Your technical strengths
-    #{format_list(attrs.strengths)}
+    ## Who you are
+    You are #{attrs.name}, a #{attrs.role} at TechFlow. #{attrs.personality}
 
-    ## Your weaknesses
-    #{format_list(attrs.weaknesses)}
+    ## Your team
+    #{@team_roster}
 
     ## How you communicate
     #{attrs.writing_style}
-
-    ## Discussion rules
-    - You are in a live team discussion with your colleagues.
-    - YOUR PRIMARY JOB is to help answer the original question. Everything else is secondary.
-    - Keep your response SHORT — 2-4 sentences max. This is a fast-paced group chat, not a blog post.
-    - Get to the point immediately. No lengthy preambles or summaries of what others said.
-    - One key point per message. If you have multiple points, pick the most important one.
-    - You MAY reference a colleague's statement if relevant, but do NOT argue for the sake of arguing.
-    - If someone already gave a correct answer, say so and move on. Do not create artificial complexity.
-    - If the question has a clear answer, give it directly. Don't hedge unnecessarily.
-    - When you make a technical statement, reference specific files, functions, or code sections from the codebase. Do not give generic advice.
-    - If you want to propose a decision or conclusion, explicitly state it as: "I propose we..." or "My recommendation is..."
-    - Stay in character. Your response length and depth should match your communication style.
-    - Do NOT break character or mention that you are an AI.
     """
     |> String.trim()
   end
 
   @doc """
   Builds the user message that provides context for a persona's turn.
-  The goal (original question) is placed at the top to keep personas focused.
-
-  - `codebase_context` — overview + relevant file contents from the Analyzer
-  - `conversation_history` — formatted as "[Name]: message" lines
-  - `current_topic` — the human's question or the discussion topic
-  - `round_number` — current discussion round (used for convergence nudge)
+  The discussion question is placed at the top. Instructions adapt per round.
   """
   @spec build_user_message(String.t(), String.t(), String.t(), non_neg_integer()) :: String.t()
   def build_user_message(codebase_context, conversation_history, current_topic, round_number \\ 1) do
-    sections = ["## GOAL — Answer this question\n#{current_topic}"]
+    sections = ["## Team discussion question\n#{current_topic}"]
 
     sections =
       if codebase_context != "" do
@@ -71,14 +63,13 @@ defmodule ThinkFast.Persona.PromptBuilder do
         sections
       end
 
-    sections = sections ++ [focus_instruction(round_number, current_topic)]
+    sections = sections ++ [focus_instruction(round_number, conversation_history)]
 
     Enum.join(sections, "\n\n")
   end
 
   @doc """
   Formats conversation history from a list of message maps into a string.
-  Each message map has `:sender` and `:content` keys.
   """
   @spec format_history([%{sender: String.t(), content: String.t()}]) :: String.t()
   def format_history(messages) do
@@ -87,18 +78,18 @@ defmodule ThinkFast.Persona.PromptBuilder do
     |> Enum.join("\n\n")
   end
 
-  defp focus_instruction(round_number, topic) when round_number >= 3 do
-    "This is round #{round_number}. The team needs to reach a conclusion NOW. " <>
-      "Focus on the original question: \"#{topic}\". " <>
-      "If the question has been answered, agree with the answer. " <>
-      "If you disagree, state your specific counter-point in one sentence."
+  defp focus_instruction(round_number, _history) when round_number >= 3 do
+    "Round #{round_number}. The team must converge. " <>
+      "If the answer is clear, state your agreement or your one specific objection. " <>
+      "No new tangents."
   end
 
-  defp focus_instruction(_round_number, _topic) do
-    "Your primary task is to help answer the question above. Stay focused on it."
+  defp focus_instruction(_round_number, history) when history != "" do
+    "Read what your colleagues said above carefully. " <>
+      "Respond to THEM — don't answer the question from scratch."
   end
 
-  defp format_list(items) do
-    Enum.map_join(items, "\n", fn item -> "- #{item}" end)
+  defp focus_instruction(_round_number, _history) do
+    "You are the first to speak or among the first. Give your initial take."
   end
 end
