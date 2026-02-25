@@ -104,7 +104,7 @@ defmodule ThinkFast.Discussion.Orchestrator do
   end
 
   @impl true
-  def handle_cast({:human_message, content}, state) do
+  def handle_cast({:human_message, content}, %{status: :idle} = state) do
     msg = %{
       sender: "Human",
       content: content,
@@ -114,8 +114,6 @@ defmodule ThinkFast.Discussion.Orchestrator do
 
     new_messages = state.messages ++ [msg]
     notify(state.session_id, {:new_message, msg})
-
-    state = cancel_running_discussion(state)
 
     new_state = %{state |
       messages: new_messages,
@@ -127,6 +125,22 @@ defmodule ThinkFast.Discussion.Orchestrator do
 
     task = spawn_discussion_task(new_state)
     {:noreply, %{new_state | status: :discussing, discussion_task: task}}
+  end
+
+  @impl true
+  def handle_cast({:human_message, content}, %{status: :discussing} = state) do
+    msg = %{
+      sender: "Human",
+      content: content,
+      type: :human,
+      timestamp: DateTime.utc_now()
+    }
+
+    new_messages = state.messages ++ [msg]
+    new_rounds = append_to_current_round(state.rounds, msg)
+    notify(state.session_id, {:new_message, msg})
+
+    {:noreply, %{state | messages: new_messages, rounds: new_rounds}}
   end
 
   @impl true
@@ -244,14 +258,6 @@ defmodule ThinkFast.Discussion.Orchestrator do
 
     {pid, ref}
   end
-
-  defp cancel_running_discussion(%{discussion_task: {pid, ref}} = state) when is_pid(pid) do
-    Process.demonitor(ref, [:flush])
-    Process.exit(pid, :kill)
-    %{state | discussion_task: nil, status: :idle}
-  end
-
-  defp cancel_running_discussion(state), do: state
 
   defp run_discussion_loop(
          orchestrator,
