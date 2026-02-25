@@ -3,6 +3,7 @@ defmodule ThinkFast.Discussion.Orchestrator do
   Coordinates multi-round discussions between personas.
   Runs the discussion loop in a background Task so it stays responsive
   to human interruption messages from LiveView.
+  Broadcasts events via Phoenix.PubSub on a session-specific topic.
   """
 
   use GenServer
@@ -16,12 +17,13 @@ defmodule ThinkFast.Discussion.Orchestrator do
   alias ThinkFast.Discussion.{SpeakerSelector, Convergence}
 
   @max_rounds 5
+  @pubsub Thinkfast.PubSub
 
   defstruct [
     :personas,
     :analyzer_pid,
     :cost_tracker_pid,
-    :subscriber,
+    :session_id,
     :discussion_task,
     :current_topic,
     messages: [],
@@ -36,11 +38,6 @@ defmodule ThinkFast.Discussion.Orchestrator do
   def start_link(opts) do
     {gen_opts, init_opts} = Keyword.split(opts, [:name])
     GenServer.start_link(__MODULE__, init_opts, gen_opts)
-  end
-
-  @doc "Registers a process to receive discussion notifications."
-  def subscribe(pid, subscriber_pid) do
-    GenServer.cast(pid, {:subscribe, subscriber_pid})
   end
 
   @doc "Sends a human message. Starts a discussion if idle, or injects mid-round."
@@ -94,17 +91,13 @@ defmodule ThinkFast.Discussion.Orchestrator do
   @impl true
   def init(opts) do
     state = %__MODULE__{
+      session_id: Keyword.fetch!(opts, :session_id),
       personas: Keyword.fetch!(opts, :personas),
       analyzer_pid: Keyword.fetch!(opts, :analyzer_pid),
       cost_tracker_pid: Keyword.fetch!(opts, :cost_tracker_pid)
     }
 
     {:ok, state}
-  end
-
-  @impl true
-  def handle_cast({:subscribe, subscriber_pid}, state) do
-    {:noreply, %{state | subscriber: subscriber_pid}}
   end
 
   @impl true
@@ -119,7 +112,7 @@ defmodule ThinkFast.Discussion.Orchestrator do
     new_messages = state.messages ++ [msg]
     new_rounds = append_to_current_round(state.rounds, msg)
 
-    notify(state.subscriber, {:new_message, msg})
+    notify(state.session_id, {:new_message, msg})
 
     new_state = %{state | messages: new_messages, rounds: new_rounds}
 
@@ -136,7 +129,7 @@ defmodule ThinkFast.Discussion.Orchestrator do
   def handle_cast({:add_message, msg}, state) do
     new_messages = state.messages ++ [msg]
     new_rounds = append_to_current_round(state.rounds, msg)
-    notify(state.subscriber, {:new_message, msg})
+    notify(state.session_id, {:new_message, msg})
     {:noreply, %{state | messages: new_messages, rounds: new_rounds}}
   end
 
@@ -175,7 +168,7 @@ defmodule ThinkFast.Discussion.Orchestrator do
 
   @impl true
   def handle_info({:task_done, result}, state) do
-    notify(state.subscriber, {:discussion_complete, result})
+    notify(state.session_id, {:discussion_complete, result})
     {:noreply, %{state | status: :idle, discussion_task: nil}}
   end
 
@@ -187,7 +180,7 @@ defmodule ThinkFast.Discussion.Orchestrator do
   @impl true
   def handle_info({:DOWN, _ref, :process, _pid, reason}, state) do
     Logger.error("Discussion task crashed: #{inspect(reason)}")
-    notify(state.subscriber, {:discussion_complete, {:error, reason}})
+    notify(state.session_id, {:discussion_complete, {:error, reason}})
     {:noreply, %{state | status: :idle, discussion_task: nil}}
   end
 
@@ -202,17 +195,17 @@ defmodule ThinkFast.Discussion.Orchestrator do
     analyzer_pid = state.analyzer_pid
     cost_tracker_pid = state.cost_tracker_pid
     topic = state.current_topic
-    subscriber = state.subscriber
+    session_id = state.session_id
 
     task =
       Task.async(fn ->
-        run_discussion_loop(orchestrator, personas, analyzer_pid, cost_tracker_pid, topic, subscriber)
+        run_discussion_loop(orchestrator, personas, analyzer_pid, cost_tracker_pid, topic, session_id)
       end)
 
     task.ref
   end
 
-  defp run_discussion_loop(orchestrator, personas, analyzer_pid, cost_tracker_pid, topic, subscriber) do
+  defp run_discussion_loop(orchestrator, personas, analyzer_pid, cost_tracker_pid, topic, session_id) do
     round_number = start_new_round(orchestrator)
 
     Logger.info("Starting discussion round #{round_number}")
@@ -230,20 +223,20 @@ defmodule ThinkFast.Discussion.Orchestrator do
     if speakers == [] do
       Logger.warning("No speakers selected for round #{round_number}, forcing at least Sarah")
       speakers = [{"Sarah", Map.get(personas, "Sarah")}]
-      run_speakers(orchestrator, speakers, personas, analyzer_pid, cost_tracker_pid, topic, subscriber, round_number)
+      run_speakers(orchestrator, speakers, analyzer_pid, cost_tracker_pid, topic, session_id, round_number)
     else
       Logger.info("Round #{round_number} speakers: #{speakers |> Enum.map(&elem(&1, 0)) |> Enum.join(", ")}")
-      run_speakers(orchestrator, speakers, personas, analyzer_pid, cost_tracker_pid, topic, subscriber, round_number)
+      run_speakers(orchestrator, speakers, analyzer_pid, cost_tracker_pid, topic, session_id, round_number)
     end
 
     round_messages = get_current_round_messages(orchestrator)
     agent_messages = Enum.filter(round_messages, fn m -> m.type == :agent end)
 
-    notify(subscriber, {:round_complete, round_number})
+    notify(session_id, {:round_complete, round_number})
 
     case Convergence.check(agent_messages, round_number, @max_rounds) do
       :continue ->
-        run_discussion_loop(orchestrator, personas, analyzer_pid, cost_tracker_pid, topic, subscriber)
+        run_discussion_loop(orchestrator, personas, analyzer_pid, cost_tracker_pid, topic, session_id)
 
       {:converged, summary} ->
         system_msg = %{sender: "System", content: summary, type: :system, timestamp: DateTime.utc_now()}
@@ -259,9 +252,9 @@ defmodule ThinkFast.Discussion.Orchestrator do
     end
   end
 
-  defp run_speakers(orchestrator, speakers, _personas, analyzer_pid, cost_tracker_pid, topic, subscriber, round_number) do
+  defp run_speakers(orchestrator, speakers, analyzer_pid, cost_tracker_pid, topic, session_id, round_number) do
     Enum.each(speakers, fn {name, persona_pid} ->
-      notify(subscriber, {:typing, name})
+      notify(session_id, {:typing, name})
 
       persona_state = Persona.get_state(persona_pid)
       messages = get_current_messages(orchestrator)
@@ -283,7 +276,7 @@ defmodule ThinkFast.Discussion.Orchestrator do
           )
 
           cost_info = CostTracker.get_cost(cost_tracker_pid)
-          notify(subscriber, {:cost_updated, cost_info})
+          notify(session_id, {:cost_updated, cost_info})
 
         {:error, reason} ->
           Logger.warning("#{name} failed to respond: #{inspect(reason)}")
@@ -348,8 +341,9 @@ defmodule ThinkFast.Discussion.Orchestrator do
     rest ++ [last ++ [msg]]
   end
 
-  defp notify(nil, _msg), do: :ok
-  defp notify(pid, msg), do: send(pid, {:orchestrator, msg})
+  defp notify(session_id, event) do
+    Phoenix.PubSub.broadcast(@pubsub, "discussion:#{session_id}", {:orchestrator, event})
+  end
 
   defp format_error(:timeout), do: "API timeout"
   defp format_error(:rate_limited), do: "rate limited"

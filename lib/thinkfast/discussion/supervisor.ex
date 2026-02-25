@@ -86,22 +86,26 @@ defmodule ThinkFast.Discussion.Supervisor do
   # --- Private ---
 
   defp do_start_session(sup_pid, repo_path) do
+    session_id = Base.encode16(:crypto.strong_rand_bytes(8))
+
     with {:ok, analyzer_pid} <- start_child(sup_pid, {Analyzer, repo_path}),
          {:ok, cost_pid} <- start_child(sup_pid, CostTracker),
          {:ok, personas} <- start_personas(sup_pid),
          {:ok, orch_pid} <- start_child(sup_pid, {Orchestrator, [
+           session_id: session_id,
            personas: personas,
            analyzer_pid: analyzer_pid,
            cost_tracker_pid: cost_pid
          ]}) do
       session = %{
+        session_id: session_id,
         analyzer: analyzer_pid,
         cost_tracker: cost_pid,
         personas: personas,
         orchestrator: orch_pid
       }
 
-      Logger.info("Discussion session started for #{repo_path}")
+      Logger.info("Discussion session #{session_id} started for #{repo_path}")
       {:ok, session}
     end
   end

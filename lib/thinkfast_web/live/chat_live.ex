@@ -5,6 +5,8 @@ defmodule ThinkfastWeb.ChatLive do
   alias ThinkFast.Codebase.Analyzer
   alias ThinkFast.Persona.Attributes
 
+  @pubsub Thinkfast.PubSub
+
   @persona_meta Attributes.all()
                |> Enum.map(fn a -> {a.name, %{color: a.color, role: a.role}} end)
                |> Map.new()
@@ -250,7 +252,7 @@ defmodule ThinkfastWeb.ChatLive do
     else
       case Supervisor.start_session(path) do
         {:ok, session} ->
-          Orchestrator.subscribe(session.orchestrator, self())
+          Phoenix.PubSub.subscribe(@pubsub, "discussion:#{session.session_id}")
           Process.send_after(self(), :check_analyzer, 1_000)
 
           {:noreply,
