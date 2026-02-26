@@ -76,13 +76,6 @@ case Persona.respond(tom_pid, tom_history, fake_codebase, topic) do
     IO.puts("  ERROR: #{inspect(reason)}\n")
 end
 
-# --- Test dynamic state ---
-IO.puts("--- Dynamic state tests ---\n")
-
-state = Persona.get_state(sarah_pid)
-IO.puts("Sarah initial confidence: #{state.confidence}")
-IO.puts("Sarah mood: #{state.mood}\n")
-
 GenServer.stop(sarah_pid)
 GenServer.stop(tom_pid)
 
